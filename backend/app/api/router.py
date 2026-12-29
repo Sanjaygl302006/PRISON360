@@ -76,7 +76,9 @@ from app.schemas.api import (
     AuditLogOut,
     DetectionCategoryOut,
     DetectionCategoryUpdate,
+    DetectionExplanationOut,
     DetectionOut,
+    EmbeddingJobOut,
     DetectionRuleCreate,
     DetectionRuleOut,
     DetectionRuleUpdate,
@@ -95,6 +97,9 @@ from app.schemas.api import (
     RecordingDetailOut,
     RecordingOut,
     RoleSummary,
+    SemanticSearchRequest,
+    SemanticSearchResponseOut,
+    ReindexRequest,
     TranscriptCorrectionCreate,
     TranscriptCorrectionOut,
     SystemSettingOut,
@@ -110,9 +115,15 @@ from app.services.asr_adapter import get_asr_adapter
 from app.services.audio_utils import inspect_audio_metadata
 from app.services.audit import record_audit_event
 from app.services.contextual_classifier import get_contextual_classifier
-from app.services.language_id import identify_segment_language
+from app.services.language_id import LANGUAGE_LABELS, identify_segment_language
 from app.services.live_hub import alert_hub
 from app.services.pipeline import analyze_and_persist_segment
+from app.services.semantic_search import (
+    EmbeddingModelUnavailableError,
+    SemanticSearchDisabledError,
+    index_segments_batch,
+    run_semantic_search,
+)
 
 api_router = APIRouter()
 ws_router = APIRouter()
@@ -329,19 +340,10 @@ def intelligence_status(current_user: User = Depends(get_current_user)):
     off_ml = get_offensive_ml_classifier()
     off_ready = off_ml.is_available()
     asr_info = get_asr_adapter().status_info()
-    if asr_info.get("provider") == "sarvam":
-        asr_info["multilingual_strategy"] = (
-            f"Native-language transcription ONLY via Sarvam AI ({asr_info.get('model_size')}, "
-            f"mode={asr_info.get('mode')}, zero English translation). "
-            "Supports Kannada, Hindi, English, Tamil, Telugu, and code-mixed speech. "
-            "Consented demo / approved deployment only — audio is sent to Sarvam AI cloud API."
-        )
-    else:
-        asr_info["multilingual_strategy"] = (
-            "Native-language transcription ONLY (task='transcribe', translation disabled). "
-            "Note: faster-whisper (small) has weak native Kannada script accuracy; "
-            "set SARVAM_API_KEY in .env to enable Sarvam AI or use a Kannada-specialized local model."
-        )
+    asr_info["multilingual_strategy"] = (
+        "100% offline native-language transcription ONLY (task='transcribe', translation disabled) "
+        "using local Faster-Whisper."
+    )
     return {
         "asr": asr_info,
         "diarization": get_diarization_adapter().status_info(),
@@ -1686,6 +1688,326 @@ def evaluate_text_contextual(
             "model_name": result.model_name,
             "config_version": result.config_version,
         },
+    }
+
+
+@api_router.get("/search/status", tags=["Semantic Search"])
+def semantic_search_status(
+    current_user: User = Depends(require_permissions("recordings:view")),
+    db: Session = Depends(get_db),
+):
+    from app.models.entities import EmbeddingJob, TranscriptEmbedding
+
+    settings = get_settings()
+    total_segments = db.query(TranscriptSegment).count()
+    indexed_segments = (
+        db.query(TranscriptEmbedding)
+        .filter(
+            TranscriptEmbedding.model_name == settings.embedding_model,
+            TranscriptEmbedding.status == "COMPLETED",
+        )
+        .count()
+    )
+    latest_job = db.query(EmbeddingJob).order_by(EmbeddingJob.created_at.desc()).first()
+    return {
+        "semantic_search_enabled": settings.semantic_search_enabled,
+        "embedding_model": settings.embedding_model,
+        "embedding_device": settings.embedding_device,
+        "storage_backend": settings.embedding_storage_backend,
+        "total_segments": total_segments,
+        "indexed_segments": indexed_segments,
+        "latest_job": EmbeddingJobOut.model_validate(latest_job).model_dump(mode="json") if latest_job else None,
+    }
+
+
+@api_router.post("/search/reindex", response_model=EmbeddingJobOut, tags=["Semantic Search"])
+def reindex_semantic_embeddings(
+    payload: ReindexRequest,
+    current_user: User = Depends(require_permissions("recordings:upload")),
+    db: Session = Depends(get_db),
+):
+    perms = get_user_permissions(current_user)
+    seg_q = db.query(TranscriptSegment)
+    if "*" not in perms and current_user.prison_id:
+        allowed_recs = db.query(Recording.id).filter(
+            or_(Recording.prison_id == current_user.prison_id, Recording.prison_id.is_(None))
+        ).subquery()
+        allowed_sess = db.query(LiveSession.id).filter(
+            or_(LiveSession.prison_id == current_user.prison_id, LiveSession.prison_id.is_(None))
+        ).subquery()
+        seg_q = seg_q.filter(
+            or_(
+                TranscriptSegment.recording_id.in_(allowed_recs),
+                TranscriptSegment.live_session_id.in_(allowed_sess),
+            )
+        )
+    segments = seg_q.order_by(TranscriptSegment.created_at.asc()).all()
+    try:
+        job = index_segments_batch(
+            db,
+            segments=segments,
+            reindex=payload.reindex,
+            requested_by_id=current_user.id,
+        )
+    except SemanticSearchDisabledError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except EmbeddingModelUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    record_audit_event(
+        db,
+        action="SEMANTIC_INDEX_RUN",
+        resource_type="embedding_job",
+        resource_id=job.id,
+        actor=current_user,
+        details={"reindex": payload.reindex, "processed": job.processed_segments, "failed": job.failed_segments},
+    )
+    db.commit()
+    return EmbeddingJobOut.model_validate(job)
+
+
+@api_router.post("/search/semantic", response_model=SemanticSearchResponseOut, tags=["Semantic Search"])
+def semantic_search_endpoint(
+    payload: SemanticSearchRequest,
+    current_user: User = Depends(require_permissions("recordings:view")),
+    db: Session = Depends(get_db),
+):
+    perms = get_user_permissions(current_user)
+    # Never trust a prison_id supplied by frontend unless user has global ("*") permission
+    if "*" not in perms:
+        if payload.prison_id and current_user.prison_id and payload.prison_id != current_user.prison_id:
+            raise HTTPException(status_code=403, detail="Cross-prison semantic search is forbidden.")
+        effective_prison_id = current_user.prison_id
+    else:
+        effective_prison_id = payload.prison_id
+
+    dt_from = None
+    dt_to = None
+    if payload.date_from:
+        try:
+            dt_from = datetime.fromisoformat(payload.date_from)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_from format; expected ISO-8601.")
+    if payload.date_to:
+        try:
+            dt_to = datetime.fromisoformat(payload.date_to)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_to format; expected ISO-8601.")
+
+    if payload.recording_id:
+        rec = db.query(Recording).filter(Recording.id == payload.recording_id).first()
+        if not rec:
+            raise HTTPException(status_code=404, detail="Recording not found.")
+        _assert_linked_prison_scope(db, current_user, rec.id, None)
+
+    try:
+        res = run_semantic_search(
+            db=db,
+            query=payload.query,
+            mode=payload.mode,
+            prison_scope_id=effective_prison_id,
+            language_filter=payload.language_filter,
+            date_from=dt_from,
+            date_to=dt_to,
+            recording_id=payload.recording_id,
+            detection_category=payload.detection_category,
+            similarity_threshold=payload.similarity_threshold,
+            limit=payload.limit,
+            offset=payload.offset,
+        )
+    except SemanticSearchDisabledError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except EmbeddingModelUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # Privacy-preserving audit: record scope, mode, filters, and result count — NOT raw query text
+    record_audit_event(
+        db,
+        action="SEMANTIC_SEARCH_EXECUTED",
+        resource_type="transcript_search",
+        resource_id=effective_prison_id,
+        actor=current_user,
+        details={
+            "mode": payload.mode,
+            "prison_scope": effective_prison_id or "ALL",
+            "language_filter": payload.language_filter,
+            "detection_category": payload.detection_category,
+            "result_count": res["total"],
+        },
+    )
+    db.commit()
+    return res
+
+
+@api_router.get(
+    "/intelligence/detections/{detection_id}/explanation",
+    response_model=DetectionExplanationOut,
+    tags=["AI Intelligence"],
+)
+def get_detection_explanation(
+    detection_id: str,
+    current_user: User = Depends(require_permissions("alerts:view")),
+    db: Session = Depends(get_db),
+):
+    """Return full explainable AI provenance, evidence references, and human review history for a detection."""
+    det = db.query(Detection).filter(Detection.id == detection_id).first()
+    if not det:
+        raise HTTPException(status_code=404, detail="Detection not found.")
+    _assert_linked_prison_scope(db, current_user, det.recording_id, det.live_session_id)
+
+    rec = db.query(Recording).filter(Recording.id == det.recording_id).first() if det.recording_id else None
+    sess = db.query(LiveSession).filter(LiveSession.id == det.live_session_id).first() if det.live_session_id else None
+    seg = db.query(TranscriptSegment).filter(TranscriptSegment.id == det.segment_id).first() if det.segment_id else None
+    cfg = (
+        db.query(DetectionConfigVersion)
+        .filter(DetectionConfigVersion.version_number == det.config_version)
+        .first()
+    )
+    alert = db.query(Alert).filter(Alert.detection_id == det.id).first()
+    incident = (
+        db.query(Incident)
+        .filter(or_(Incident.detection_id == det.id, Incident.alert_id == (alert.id if alert else "__none__")))
+        .first()
+    )
+
+    corrections: List[TranscriptCorrection] = []
+    if seg:
+        corrections = (
+            db.query(TranscriptCorrection)
+            .filter(TranscriptCorrection.segment_id == seg.id)
+            .order_by(TranscriptCorrection.version_number.desc())
+            .all()
+        )
+
+    audit_ids = [det.id]
+    if alert:
+        audit_ids.append(alert.id)
+    audit_rows = (
+        db.query(AuditLog)
+        .filter(AuditLog.resource_id.in_(audit_ids))
+        .order_by(AuditLog.created_at.desc())
+        .limit(15)
+        .all()
+    )
+
+    details = det.explanation_details if isinstance(det.explanation_details, dict) else {}
+    raw_rules = det.matched_rule_ids if isinstance(det.matched_rule_ids, list) else []
+    lang_code = det.language_code or (seg.language_code if seg else "und")
+    lang_label = (seg.language_label if seg else None) or LANGUAGE_LABELS.get(lang_code, lang_code)
+
+    is_ml = det.evidence_strength == "AUXILIARY_ML_SCORE"
+    model_conf = details.get("model_confidence")
+    if model_conf is None and is_ml:
+        model_conf = det.confidence
+    rule_strength = details.get("rule_match_strength")
+    if rule_strength is None and not is_ml and det.confidence is not None:
+        rule_strength = det.confidence
+
+    default_ctx_reasons = {
+        "DIRECT_INDICATOR": "Direct contextual indicator based on matched phrases and surrounding context.",
+        "REPORTED_SPEECH": "Reported speech framing: phrase appears attributed to another speaker or news report.",
+        "HYPOTHETICAL": "Hypothetical or negated framing: suppressed from automatic alert escalation.",
+        "ROUTINE_CONTEXT": "Routine conversation with no actionable threat or prohibited-activity indicators.",
+    }
+    context_reason = details.get("context_reason") or default_ctx_reasons.get(
+        det.context_classification, "Contextual evaluation recorded."
+    )
+    suppressed = bool(
+        details.get("suppressed")
+        if "suppressed" in details
+        else (det.evidence_strength == "SUPPRESSED_BY_CONTEXT" and alert is None)
+    )
+
+    record_audit_event(
+        db,
+        action="DETECTION_EXPLANATION_VIEWED",
+        resource_type="detection",
+        resource_id=det.id,
+        actor=current_user,
+        details={"category_code": det.category_code, "config_version": det.config_version},
+    )
+    db.commit()
+    audit_rows = (
+        db.query(AuditLog)
+        .filter(AuditLog.resource_id.in_(audit_ids))
+        .order_by(AuditLog.created_at.desc())
+        .limit(15)
+        .all()
+    )
+
+    return {
+        "detection_id": det.id,
+        "category_code": det.category_code,
+        "category_name": det.category_name,
+        "priority": det.priority,
+        "context_classification": det.context_classification,
+        "explanation_summary": det.explanation or details.get("why_summary") or "No explanation recorded.",
+        "context_reason": context_reason,
+        "context_cue": details.get("context_cue"),
+        "suppressed": suppressed,
+        "matched_signals": list(det.matched_signals or []),
+        "matched_rules": [
+            {
+                "rule_id": r.get("rule_id"),
+                "phrase": r.get("phrase", ""),
+                "category_code": r.get("category_code", det.category_code),
+                "rule_type": r.get("rule_type", "INDICATOR_PHRASE"),
+                "weight": float(r.get("weight", 0.0)),
+                "language_code": r.get("language_code", lang_code),
+                "version": int(r.get("version", det.config_version)),
+                "source": r.get("source", "db_rule"),
+            }
+            for r in raw_rules
+            if isinstance(r, dict)
+        ],
+        "model_info": {
+            "classifier_name": det.model_name or "contextual-rules-v1",
+            "model_version": det.model_version or "1.0.0",
+            "rule_config_version": det.config_version,
+            "rule_config_summary": cfg.summary if cfg else None,
+            "language_code": lang_code,
+            "language_label": lang_label,
+            "language_id_version": det.language_id_version or "lid-script-v1",
+            "model_confidence": model_conf,
+            "rule_match_strength": rule_strength,
+            "evidence_strength": det.evidence_strength,
+        },
+        "evidence": {
+            "recording_id": det.recording_id,
+            "recording_reference": rec.reference_code if rec else None,
+            "live_session_id": det.live_session_id,
+            "live_session_code": sess.session_code if sess else None,
+            "segment_id": det.segment_id,
+            "start_time_sec": det.start_time_sec,
+            "end_time_sec": det.end_time_sec,
+            "original_transcript": seg.text if seg else det.transcript_excerpt,
+            "surrounding_context": det.surrounding_context or "",
+            "english_translation": det.english_translation or (seg.translated_text if seg else None),
+            "manual_corrections_count": len(corrections),
+            "latest_corrected_text": corrections[0].corrected_text if corrections else None,
+        },
+        "human_review": {
+            "review_status": det.review_status,
+            "alert_id": alert.id if alert else None,
+            "alert_code": alert.alert_code if alert else None,
+            "alert_status": alert.status if alert else None,
+            "incident_id": incident.id if incident else None,
+            "incident_reference": incident.reference_code if incident else None,
+            "officer_remarks": alert.officer_remarks if alert else "",
+            "history": list(alert.history or []) if alert else [],
+        },
+        "audit_references": [
+            {
+                "id": row.id,
+                "action": row.action,
+                "actor_email": row.actor_email,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            }
+            for row in audit_rows
+        ],
+        "created_at": det.created_at,
     }
 
 

@@ -368,31 +368,10 @@ def get_asr_adapter() -> BaseASRAdapter:
     global _adapter_singleton
     if _adapter_singleton is None:
         settings = get_settings()
-        provider = (settings.asr_provider or "auto").strip().lower()
-        has_sarvam_key = bool((settings.sarvam_api_key or "").strip())
+        provider = (settings.asr_provider or "faster_whisper").strip().lower()
 
         if provider == "unavailable":
             _adapter_singleton = UnavailableASRAdapter()
-        elif provider == "sarvam" or (provider == "auto" and has_sarvam_key):
-            from app.services.sarvam_asr_adapter import HybridASRAdapter, SarvamASRAdapter
-
-            sarvam = SarvamASRAdapter(
-                api_key=settings.sarvam_api_key,
-                api_url=settings.sarvam_api_url,
-                model=settings.sarvam_model,
-                mode=settings.sarvam_mode,
-                timeout_seconds=settings.sarvam_timeout_seconds,
-                max_chunk_seconds=settings.sarvam_chunk_seconds,
-            )
-            if has_sarvam_key and settings.sarvam_fallback_to_local:
-                local_fb = FasterWhisperAdapter(
-                    model_size=settings.whisper_model_size,
-                    device=settings.whisper_device,
-                    compute_type=settings.whisper_compute_type,
-                )
-                _adapter_singleton = HybridASRAdapter(primary=sarvam, fallback=local_fb)
-            else:
-                _adapter_singleton = sarvam
         else:
             _adapter_singleton = FasterWhisperAdapter(
                 model_size=settings.whisper_asr_model or settings.whisper_model_size,

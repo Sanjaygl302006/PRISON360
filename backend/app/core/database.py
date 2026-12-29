@@ -52,6 +52,10 @@ def ensure_additive_columns() -> None:
             ("surrounding_context", "TEXT DEFAULT ''"),
             ("english_translation", "TEXT"),
             ("evidence_strength", "VARCHAR(40) DEFAULT 'RULE_BASED_SCORE'"),
+            ("matched_rule_ids", "JSON DEFAULT '[]'"),
+            ("model_version", "VARCHAR(80) DEFAULT '1.0.0'"),
+            ("language_id_version", "VARCHAR(40) DEFAULT 'lid-script-v1'"),
+            ("explanation_details", "JSON DEFAULT '{}'"),
         ],
         "prisoners": [
             ("cell_number", "VARCHAR(40) DEFAULT ''"),

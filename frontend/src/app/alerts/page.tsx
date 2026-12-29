@@ -7,7 +7,7 @@ import { apiFetch, protectedAudioUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
-import type { AlertItem } from "@/types";
+import type { AlertItem, DetectionExplanation } from "@/types";
 
 const ALERT_STATUSES = ["", "NEW", "ACKNOWLEDGED", "UNDER_REVIEW", "ESCALATED", "RESOLVED", "FALSE_POSITIVE"];
 const PRIORITIES = ["", "CRITICAL", "HIGH", "MEDIUM", "LOW"];
@@ -28,6 +28,9 @@ export default function AlertsPage() {
   const [translateLang, setTranslateLang] = useState("en");
   const [translating, setTranslating] = useState(false);
   const [translatedExcerpt, setTranslatedExcerpt] = useState("");
+  const [explanation, setExplanation] = useState<DetectionExplanation | null>(null);
+  const [explLoading, setExplLoading] = useState(false);
+  const [explError, setExplError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,6 +92,34 @@ export default function AlertsPage() {
       window.removeEventListener("prison360:alert_updated", onAlert);
     };
   }, []);
+
+  useEffect(() => {
+    const detId = selected?.detection_id;
+    if (!detId) {
+      setExplanation(null);
+      setExplError("");
+      return;
+    }
+    let active = true;
+    setExplLoading(true);
+    setExplError("");
+    apiFetch<DetectionExplanation>(`/intelligence/detections/${detId}/explanation`)
+      .then((res) => {
+        if (active) setExplanation(res);
+      })
+      .catch((err) => {
+        if (active) {
+          setExplanation(null);
+          setExplError(err instanceof Error ? err.message : "Could not load explanation details.");
+        }
+      })
+      .finally(() => {
+        if (active) setExplLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selected?.detection_id, selected?.status]);
 
   async function applyAction(newStatus: string) {
     if (!selected) return;
@@ -300,6 +331,114 @@ export default function AlertsPage() {
                 )}
               </div>
 
+              {/* Explainable AI & Evidence Traceability Panel */}
+              <div className="p-4 bg-[#F7F9F7] border border-[#DCE5DF] rounded-sm space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#064E32]">
+                    Explainable AI Analysis &amp; Evidence Traceability
+                  </span>
+                  {explanation && (
+                    <span className="px-2 py-0.5 text-[11px] font-mono font-semibold bg-white border border-[#138A50]/40 text-[#064E32] rounded-sm">
+                      {explanation.context_classification}
+                    </span>
+                  )}
+                </div>
+
+                {explLoading ? (
+                  <div className="text-[12px] text-ink-tertiary">Loading explanation provenance…</div>
+                ) : explError ? (
+                  <div className="text-[12px] text-critical-dark">{explError}</div>
+                ) : explanation ? (
+                  <div className="space-y-3 text-[12px]">
+                    <div className="grid sm:grid-cols-3 gap-2">
+                      <div className="p-2 bg-white border border-canvas-border rounded-sm">
+                        <div className="text-[10px] uppercase tracking-wider text-ink-tertiary">Rule Match Strength</div>
+                        <div className="font-mono font-semibold text-[#064E32]">
+                          {explanation.model_info.rule_match_strength !== null && explanation.model_info.rule_match_strength !== undefined
+                            ? `${Math.round(explanation.model_info.rule_match_strength * 100)}%`
+                            : "Not applicable"}
+                        </div>
+                      </div>
+                      <div className="p-2 bg-white border border-canvas-border rounded-sm">
+                        <div className="text-[10px] uppercase tracking-wider text-ink-tertiary">Model Confidence</div>
+                        <div className="font-mono font-semibold text-ink">
+                          {explanation.model_info.model_confidence !== null && explanation.model_info.model_confidence !== undefined
+                            ? `${Math.round(explanation.model_info.model_confidence * 100)}%`
+                            : "Rule-based only"}
+                        </div>
+                      </div>
+                      <div className="p-2 bg-white border border-canvas-border rounded-sm">
+                        <div className="text-[10px] uppercase tracking-wider text-ink-tertiary">Human Review Outcome</div>
+                        <div className="font-mono font-semibold text-[#92400E]">
+                          {explanation.human_review.alert_status || explanation.human_review.review_status}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 bg-white border border-canvas-border rounded-sm space-y-1">
+                      <div>
+                        <span className="font-semibold text-ink">Why generated: </span>
+                        <span className="text-ink-secondary">{explanation.explanation_summary}</span>
+                      </div>
+                      <div>
+                        <span className="font-semibold text-ink">Context reasoning: </span>
+                        <span className="text-ink-secondary">{explanation.context_reason}</span>
+                        {explanation.context_cue && (
+                          <span className="ml-1.5 font-mono text-[11px] px-1.5 py-0.5 bg-[#FAF6E6] border border-[#E2DCC5] rounded-sm">
+                            cue: {explanation.context_cue}
+                          </span>
+                        )}
+                      </div>
+                      {explanation.evidence.surrounding_context && (
+                        <div>
+                          <span className="font-semibold text-ink">Neighboring context: </span>
+                          <span className="text-ink-secondary italic">“{explanation.evidence.surrounding_context}”</span>
+                        </div>
+                      )}
+                      {explanation.evidence.manual_corrections_count > 0 && (
+                        <div className="text-[11.5px] text-[#064E32]">
+                          Original transcript preserved · {explanation.evidence.manual_corrections_count} manual correction(s) recorded separately.
+                        </div>
+                      )}
+                    </div>
+
+                    {explanation.matched_rules.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[10.5px] font-semibold uppercase tracking-wider text-ink-secondary">
+                          Matched Rules (Config v{explanation.model_info.rule_config_version})
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {explanation.matched_rules.map((r, idx) => (
+                            <span
+                              key={`${r.rule_id || r.phrase}-${idx}`}
+                              className="px-2 py-0.5 text-[11px] bg-white border border-[#138A50]/35 rounded-sm font-mono text-ink"
+                            >
+                              {r.phrase} ({r.rule_type}, w={r.weight.toFixed(2)}, v{r.version})
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-tertiary font-mono pt-1 border-t border-canvas-border/70">
+                      <span>Classifier: {explanation.model_info.classifier_name} v{explanation.model_info.model_version}</span>
+                      <span>Language: {explanation.model_info.language_label} ({explanation.model_info.language_id_version})</span>
+                      {explanation.evidence.recording_reference && (
+                        <span>Recording: {explanation.evidence.recording_reference}</span>
+                      )}
+                      {explanation.evidence.live_session_code && (
+                        <span>Live Session: {explanation.evidence.live_session_code}</span>
+                      )}
+                      {explanation.human_review.incident_reference && (
+                        <span>Incident: {explanation.human_review.incident_reference}</span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-[12px] text-ink-tertiary">No explanation metadata recorded for this alert.</div>
+                )}
+              </div>
+
               {/* Keywords, Category & Why Flagged */}
               <div className="p-3.5 bg-canvas-subtle/60 border border-canvas-border rounded-sm space-y-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap text-[12px]">
@@ -377,6 +516,13 @@ export default function AlertsPage() {
 
               {canManage ? (
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    disabled={saving || selected.status === "RESOLVED" || selected.status === "FALSE_POSITIVE"}
+                    onClick={() => applyAction("UNDER_REVIEW")}
+                    className="px-3 py-1.5 text-[12.5px] font-medium bg-white border border-canvas-border text-ink hover:border-obsidian rounded-sm disabled:opacity-40"
+                  >
+                    Request Review
+                  </button>
                   <button
                     disabled={saving || selected.status === "RESOLVED" || selected.status === "FALSE_POSITIVE"}
                     onClick={() => applyAction("CONFIRMED")}

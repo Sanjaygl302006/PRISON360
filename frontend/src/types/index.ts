@@ -153,6 +153,115 @@ export interface AlertItem {
   created_at: string;
 }
 
+export interface MatchedRuleEvidence {
+  rule_id?: string | null;
+  phrase: string;
+  category_code: string;
+  rule_type: string;
+  weight: number;
+  language_code: string;
+  version: number;
+  source: string;
+}
+
+export interface DetectionExplanation {
+  detection_id: string;
+  category_code: string;
+  category_name: string;
+  priority: string;
+  context_classification: string;
+  explanation_summary: string;
+  context_reason: string;
+  context_cue?: string | null;
+  suppressed: boolean;
+  matched_signals: string[];
+  matched_rules: MatchedRuleEvidence[];
+  model_info: {
+    classifier_name: string;
+    model_version: string;
+    rule_config_version: number;
+    rule_config_summary?: string | null;
+    language_code: string;
+    language_label: string;
+    language_id_version: string;
+    model_confidence?: number | null;
+    rule_match_strength?: number | null;
+    evidence_strength: string;
+  };
+  evidence: {
+    recording_id?: string | null;
+    recording_reference?: string | null;
+    live_session_id?: string | null;
+    live_session_code?: string | null;
+    segment_id?: string | null;
+    start_time_sec: number;
+    end_time_sec: number;
+    original_transcript: string;
+    surrounding_context: string;
+    english_translation?: string | null;
+    manual_corrections_count: number;
+    latest_corrected_text?: string | null;
+  };
+  human_review: {
+    review_status: string;
+    alert_id?: string | null;
+    alert_code?: string | null;
+    alert_status?: string | null;
+    incident_id?: string | null;
+    incident_reference?: string | null;
+    officer_remarks: string;
+    history: HistoryItem[];
+  };
+  audit_references: Array<{
+    id: string;
+    action: string;
+    actor_email: string;
+    created_at?: string | null;
+  }>;
+  created_at: string;
+}
+
+export interface SemanticSearchResultItem {
+  result_id: string;
+  recording_id?: string | null;
+  recording_reference?: string | null;
+  recording_title?: string | null;
+  live_session_id?: string | null;
+  segment_id: string;
+  excerpt: string;
+  language_code: string;
+  language_label: string;
+  speaker_label: string;
+  start_time_sec: number;
+  end_time_sec: number;
+  similarity_score: number;
+  keyword_score: number;
+  combined_score: number;
+  detection_id?: string | null;
+  detection_category?: string | null;
+  detection_category_name?: string | null;
+  search_model_version: string;
+  created_at: string;
+}
+
+export interface SemanticSearchResponse {
+  mode: string;
+  model_name: string;
+  model_version: string;
+  total: number;
+  indexed_count: number;
+  results: SemanticSearchResultItem[];
+}
+
+export interface SemanticSearchStatus {
+  semantic_search_enabled: boolean;
+  embedding_model: string;
+  embedding_device: string;
+  storage_backend: string;
+  total_segments: number;
+  indexed_segments: number;
+}
+
 export interface IncidentItem {
   id: string;
   reference_code: string;

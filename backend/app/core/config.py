@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # AI / Speech Recognition (Offline Multilingual Voice AI)
-    asr_provider: str = "auto"  # auto | faster_whisper | unavailable
+    asr_provider: str = "faster_whisper"  # faster_whisper | auto | unavailable
     whisper_model_size: str = "small"
     whisper_asr_model: Optional[str] = None  # e.g. large-v3-turbo (overrides whisper_model_size)
     whisper_device: str = "cpu"
@@ -56,15 +56,6 @@ class Settings(BaseSettings):
     vad_threshold: float = 0.5
     denoise_enabled: bool = False
     lid_confidence_floor: float = 0.55
-
-    # Sarvam AI Cloud Speech-to-Text (opt-in via SARVAM_API_KEY; consented demo audio only)
-    sarvam_api_key: Optional[str] = None
-    sarvam_api_url: str = "https://api.sarvam.ai/speech-to-text"
-    sarvam_model: str = "saaras:v4"
-    sarvam_mode: str = "codemix"  # codemix | transcribe | verbatim (never automatic translate)
-    sarvam_timeout_seconds: float = 45.0
-    sarvam_chunk_seconds: float = 28.0  # Sarvam REST API limit is 30s per request
-    sarvam_fallback_to_local: bool = True
 
     # Contextual Classifier & Alert Deduplication
     classifier_provider: str = "contextual_rules"
@@ -76,6 +67,14 @@ class Settings(BaseSettings):
     live_audio_sample_rate: int = 16000
     live_audio_chunk_seconds: float = 3.0
     max_concurrent_live_sessions: int = 10
+
+    # Semantic Intelligence Search (100% offline / controlled local init)
+    semantic_search_enabled: bool = True
+    embedding_model: str = "local-multilingual-dense-v1"
+    embedding_device: str = "cpu"
+    embedding_batch_size: int = 16
+    embedding_max_length: int = 256
+    embedding_storage_backend: str = "sqlalchemy"  # sqlalchemy | pgvector
 
     # Optional one-time administrator bootstrap (never hardcoded)
     bootstrap_admin_email: Optional[str] = None

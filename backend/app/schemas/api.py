@@ -135,10 +135,87 @@ class DetectionOut(ORMBase):
     evidence_strength: str = "RULE_BASED_SCORE"
     explanation: str
     matched_signals: List[str] = Field(default_factory=list)
+    matched_rule_ids: List[Dict[str, Any]] = Field(default_factory=list)
     model_name: str
+    model_version: str = "1.0.0"
+    language_id_version: str = "lid-script-v1"
     config_version: int
+    explanation_details: Dict[str, Any] = Field(default_factory=dict)
     review_status: str
     is_demo_data: bool
+    created_at: datetime
+
+
+class MatchedRuleEvidenceOut(BaseModel):
+    rule_id: Optional[str] = None
+    phrase: str
+    category_code: str
+    rule_type: str = "INDICATOR_PHRASE"
+    weight: float = 0.0
+    language_code: str = "multi"
+    version: int = 1
+    source: str = "db_rule"
+
+
+class DetectionModelInfoOut(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    classifier_name: str
+    model_version: str
+    rule_config_version: int
+    rule_config_summary: Optional[str] = None
+    language_code: str
+    language_label: str
+    language_id_version: str
+    model_confidence: Optional[float] = None
+    rule_match_strength: Optional[float] = None
+    evidence_strength: str
+
+
+class DetectionEvidenceRefsOut(BaseModel):
+    recording_id: Optional[str] = None
+    recording_reference: Optional[str] = None
+    live_session_id: Optional[str] = None
+    live_session_code: Optional[str] = None
+    segment_id: Optional[str] = None
+    start_time_sec: float = 0.0
+    end_time_sec: float = 0.0
+    original_transcript: str = ""
+    surrounding_context: str = ""
+    english_translation: Optional[str] = None
+    manual_corrections_count: int = 0
+    latest_corrected_text: Optional[str] = None
+
+
+class DetectionHumanReviewOut(BaseModel):
+    review_status: str
+    alert_id: Optional[str] = None
+    alert_code: Optional[str] = None
+    alert_status: Optional[str] = None
+    incident_id: Optional[str] = None
+    incident_reference: Optional[str] = None
+    officer_remarks: str = ""
+    history: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class DetectionExplanationOut(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    detection_id: str
+    category_code: str
+    category_name: str
+    priority: str
+    context_classification: str
+    explanation_summary: str
+    context_reason: str
+    context_cue: Optional[str] = None
+    suppressed: bool = False
+    matched_signals: List[str] = Field(default_factory=list)
+    matched_rules: List[MatchedRuleEvidenceOut] = Field(default_factory=list)
+    model_info: DetectionModelInfoOut
+    evidence: DetectionEvidenceRefsOut
+    human_review: DetectionHumanReviewOut
+    audit_references: List[Dict[str, Any]] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -218,6 +295,69 @@ class TranscriptCorrectionOut(ORMBase):
 class TranslateRequest(BaseModel):
     text: str = Field(min_length=1, max_length=10000)
     target_lang: str = Field(default="en", pattern="^(en|kn|hi|ta|te)$")
+
+
+class SemanticSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=1000)
+    mode: str = Field(default="hybrid", pattern="^(hybrid|semantic|keyword)$")
+    prison_id: Optional[str] = None
+    language_filter: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    recording_id: Optional[str] = None
+    detection_category: Optional[str] = None
+    similarity_threshold: float = Field(default=0.15, ge=0.0, le=1.0)
+    limit: int = Field(default=20, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+
+
+class SemanticSearchResultOut(BaseModel):
+    result_id: str
+    recording_id: Optional[str] = None
+    recording_reference: Optional[str] = None
+    recording_title: Optional[str] = None
+    live_session_id: Optional[str] = None
+    segment_id: str
+    excerpt: str
+    language_code: str
+    language_label: str
+    speaker_label: str
+    start_time_sec: float
+    end_time_sec: float
+    similarity_score: float
+    keyword_score: float
+    combined_score: float
+    detection_id: Optional[str] = None
+    detection_category: Optional[str] = None
+    detection_category_name: Optional[str] = None
+    search_model_version: str
+    created_at: datetime
+
+
+class SemanticSearchResponseOut(BaseModel):
+    mode: str
+    model_name: str
+    model_version: str
+    total: int
+    indexed_count: int
+    results: List[SemanticSearchResultOut] = Field(default_factory=list)
+
+
+class ReindexRequest(BaseModel):
+    reindex: bool = False
+
+
+class EmbeddingJobOut(ORMBase):
+    id: str
+    job_type: str
+    model_name: str
+    status: str
+    total_segments: int
+    processed_segments: int
+    failed_segments: int
+    error_message: str = ""
+    created_at: datetime
+    completed_at: Optional[datetime] = None
 
 
 # --- Alerts ---

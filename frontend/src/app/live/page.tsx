@@ -33,16 +33,12 @@ export default function LiveMonitoringPage() {
   const [asrStatus, setAsrStatus] = useState<{
     provider?: string;
     model_size?: string;
-    is_cloud_api?: boolean;
-    api_key_configured?: boolean;
     privacy_notice?: string;
   } | null>(null);
-  const isSarvam = asrStatus?.provider === "sarvam";
-  const engineLabel = isSarvam
-    ? `Sarvam AI (${asrStatus?.model_size || "saaras:v4"})`
-    : asrStatus?.provider === "faster_whisper"
+  const engineLabel =
+    asrStatus?.provider === "faster_whisper"
       ? `Local faster-whisper (${asrStatus?.model_size || "small"})`
-      : "Speech-to-Text Engine";
+      : "Local Speech-to-Text Engine";
   const [state, setState] = useState<StreamState>("DISCONNECTED");
   const [statusMessage, setStatusMessage] = useState("No live audio source connected. Confirm consent and click Connect Mic.");
   const [session, setSession] = useState<LiveSession | null>(null);
@@ -166,11 +162,7 @@ export default function LiveMonitoringPage() {
   async function sendChunkToBackend(blob: Blob, liveSessionId: string, startSec: number) {
     if (blob.size < 400 || !isRunningRef.current) return;
     setState("PROCESSING");
-    setStatusMessage(
-      isSarvam
-        ? `Transcribing via ${engineLabel}…`
-        : "Transcribing audio locally via Whisper…"
-    );
+    setStatusMessage("Transcribing audio locally via Whisper…");
     try {
       const form = new FormData();
       form.append("file", new File([blob], "chunk.webm", { type: blob.type || "audio/webm" }));
@@ -387,11 +379,7 @@ export default function LiveMonitoringPage() {
     <div className="space-y-6">
       <PageHeader
         title="Live Monitoring"
-        description={
-          isSarvam
-            ? `Native-script Indian-language transcription via ${engineLabel} — works in all browsers.`
-            : `Offline transcription via ${engineLabel} — works in Brave, Chrome, Edge, and Firefox.`
-        }
+        description={`Offline transcription via ${engineLabel} — works in Brave, Chrome, Edge, and Firefox.`}
         actions={
           <div className="flex items-center gap-2.5">
             <StatusBadge status={state} />
@@ -416,15 +404,6 @@ export default function LiveMonitoringPage() {
           </div>
         }
       />
-
-      {isSarvam && (
-        <div className="p-3 bg-[#FAF6E6] border border-[#D49A45]/40 rounded-sm text-[12px] text-[#36462E] flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-[#B57B27] shrink-0" />
-          <span>
-            <strong>Cloud API Active ({engineLabel})</strong> — Consented demo mode only. Audio chunks are sent to Sarvam AI API for native-script transcription (no English translation).
-          </span>
-        </div>
-      )}
 
       {error && (
         <div className="p-3 bg-critical-soft border border-critical/35 rounded-sm text-sm text-critical-dark flex items-center gap-2">

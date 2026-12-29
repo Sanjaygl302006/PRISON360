@@ -1,9 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { ShieldCheck, Sparkles } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { RefreshCw, Search, ShieldCheck, Sparkles } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { formatDateTime, formatDuration } from "@/lib/format";
 import { ContextBadge, PriorityBadge } from "@/components/Badges";
+import type { SemanticSearchResponse, SemanticSearchStatus } from "@/types";
 
 interface EvalResponse {
   input_text: string;
@@ -35,13 +39,76 @@ export default function IntelligencePage() {
       note: string;
     };
   } | null>(null);
+  const { hasPermission } = useAuth();
+  const canUpload = hasPermission("recordings:upload");
   const [text, setText] = useState("");
   const [result, setResult] = useState<EvalResponse | null>(null);
   const [loading, setLoading] = useState(false);
 
+  // Semantic Search state
+  const [searchStatus, setSearchStatus] = useState<SemanticSearchStatus | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchMode, setSearchMode] = useState<"hybrid" | "semantic" | "keyword">("hybrid");
+  const [searchLang, setSearchLang] = useState("");
+  const [searchCategory, setSearchCategory] = useState("");
+  const [searchRecordingId, setSearchRecordingId] = useState("");
+  const [searchDateFrom, setSearchDateFrom] = useState("");
+  const [searchDateTo, setSearchDateTo] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [reindexing, setReindexing] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [searchResponse, setSearchResponse] = useState<SemanticSearchResponse | null>(null);
+
+  const loadSearchStatus = useCallback(() => {
+    apiFetch<SemanticSearchStatus>("/search/status").then(setSearchStatus).catch(() => {});
+  }, []);
+
   useEffect(() => {
     apiFetch<typeof status>("/intelligence/status").then(setStatus).catch(() => {});
-  }, []);
+    loadSearchStatus();
+  }, [loadSearchStatus]);
+
+  async function runSearch(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    const q = searchQuery.trim();
+    if (!q) return;
+    setSearching(true);
+    setSearchError("");
+    try {
+      const res = await apiFetch<SemanticSearchResponse>("/search/semantic", {
+        method: "POST",
+        body: JSON.stringify({
+          query: q,
+          mode: searchMode,
+          language_filter: searchLang || null,
+          detection_category: searchCategory || null,
+          recording_id: searchRecordingId.trim() || null,
+          date_from: searchDateFrom ? new Date(searchDateFrom).toISOString() : null,
+          date_to: searchDateTo ? new Date(`${searchDateTo}T23:59:59`).toISOString() : null,
+          limit: 25,
+        }),
+      });
+      setSearchResponse(res);
+    } catch (err) {
+      setSearchResponse(null);
+      setSearchError(err instanceof Error ? err.message : "Semantic search failed.");
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function triggerReindex() {
+    setReindexing(true);
+    setSearchError("");
+    try {
+      await apiFetch("/search/reindex", { method: "POST", body: JSON.stringify({ reindex: false }) });
+      loadSearchStatus();
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : "Indexing failed.");
+    } finally {
+      setReindexing(false);
+    }
+  }
 
   async function evaluate(inputText?: string) {
     const t = (inputText ?? text).trim();
@@ -78,12 +145,6 @@ export default function IntelligencePage() {
           <div className="text-lg font-semibold text-ink mt-1">
             {String(status?.asr?.provider || "Loading…")} ({String(status?.asr?.model_size || "auto")})
           </div>
-          {status?.asr?.is_cloud_api ? (
-            <div className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-sm bg-[#FAF6E6] border border-[#D49A45]/40 text-[#36462E]">
-              Cloud API · Key {status.asr.api_key_configured ? "configured" : "missing"}
-              {status.asr.fallback_provider ? ` · Fallback: ${String(status.asr.fallback_provider)}` : ""}
-            </div>
-          ) : null}
           <p className="text-[12.5px] text-ink-secondary mt-2 leading-relaxed">
             {String(status?.asr?.note || "")}
           </p>
@@ -200,6 +261,207 @@ export default function IntelligencePage() {
                 )}
               </div>
             </div>
+          </div>
+        )}
+      </section>
+
+      {/* Semantic & Hybrid Intelligence Search */}
+      <section className="bg-white border border-canvas-border rounded-sm p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-ink flex items-center gap-2">
+              <Search className="w-4 h-4 text-[#064E32]" /> Semantic &amp; Multilingual Intelligence Search
+            </h2>
+            <p className="text-[12.5px] text-ink-secondary mt-0.5">
+              Retrieve relevant transcript passages across Kannada, Hindi, Tamil, Telugu, Malayalam, and English. Relevance scores are investigative aids only, not threat probabilities.
+            </p>
+          </div>
+          {searchStatus && (
+            <div className="flex items-center gap-2 flex-wrap text-[11.5px]">
+              <span className="px-2.5 py-1 bg-[#F7F9F7] border border-canvas-border rounded-sm font-mono text-[#064E32]">
+                Indexed: {searchStatus.indexed_segments}/{searchStatus.total_segments} · {searchStatus.embedding_model}
+              </span>
+              {canUpload && (
+                <button
+                  type="button"
+                  disabled={reindexing || !searchStatus.semantic_search_enabled}
+                  onClick={triggerReindex}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#064E32] hover:bg-[#138A50] text-white font-medium rounded-sm disabled:opacity-40"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${reindexing ? "animate-spin" : ""}`} />
+                  {reindexing ? "Indexing…" : "Index Segments"}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {searchStatus && !searchStatus.semantic_search_enabled && (
+          <div className="p-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-sm text-[12.5px] text-[#92400E]">
+            Semantic search is currently disabled by server configuration (`SEMANTIC_SEARCH_ENABLED=false`).
+          </div>
+        )}
+
+        <form onSubmit={runSearch} className="space-y-3">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              id="semantic-search-query"
+              name="semanticQuery"
+              aria-label="Semantic search query"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by meaning or phrase (e.g. escape plan, smuggle phone, ಜೈಲಿನಿಂದ ತಪ್ಪಿಸಿಕೊಳ್ಳಲು)…"
+              className="flex-1 px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-sm focus:outline-none focus:border-[#064E32]"
+            />
+            <select
+              id="semantic-search-mode"
+              name="searchMode"
+              aria-label="Search mode"
+              value={searchMode}
+              onChange={(e) => setSearchMode(e.target.value as "hybrid" | "semantic" | "keyword")}
+              className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-sm"
+            >
+              <option value="hybrid">Hybrid (Semantic + Keyword)</option>
+              <option value="semantic">Semantic Only</option>
+              <option value="keyword">Keyword Only</option>
+            </select>
+            <button
+              type="submit"
+              disabled={searching || !searchQuery.trim()}
+              className="px-4 py-2 bg-[#064E32] hover:bg-[#138A50] text-white text-sm font-medium rounded-sm disabled:opacity-40"
+            >
+              {searching ? "Searching…" : "Search"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-[12.5px]">
+            <select
+              id="semantic-lang-filter"
+              name="searchLang"
+              aria-label="Filter by language"
+              value={searchLang}
+              onChange={(e) => setSearchLang(e.target.value)}
+              className="px-2.5 py-1.5 bg-canvas border border-canvas-border rounded-sm"
+            >
+              <option value="">All Languages</option>
+              <option value="en">English</option>
+              <option value="kn">Kannada (ಕನ್ನಡ)</option>
+              <option value="hi">Hindi (हिन्दी)</option>
+              <option value="ta">Tamil (தமிழ்)</option>
+              <option value="te">Telugu (తెలుగు)</option>
+              <option value="ml">Malayalam (മലയാളം)</option>
+            </select>
+            <select
+              id="semantic-category-filter"
+              name="searchCategory"
+              aria-label="Filter by detection category"
+              value={searchCategory}
+              onChange={(e) => setSearchCategory(e.target.value)}
+              className="px-2.5 py-1.5 bg-canvas border border-canvas-border rounded-sm"
+            >
+              <option value="">All Categories</option>
+              <option value="THREAT">Threat</option>
+              <option value="ESCAPE">Escape</option>
+              <option value="VIOLENCE">Violence</option>
+              <option value="PROHIBITED_ACTIVITY">Prohibited Activity</option>
+              <option value="BRIBERY">Bribery</option>
+              <option value="EMERGENCY_DISTRESS">Emergency Distress</option>
+            </select>
+            <input
+              id="semantic-recording-id"
+              name="searchRecordingId"
+              aria-label="Recording ID filter"
+              value={searchRecordingId}
+              onChange={(e) => setSearchRecordingId(e.target.value)}
+              placeholder="Recording ID (optional)"
+              className="px-2.5 py-1.5 bg-canvas border border-canvas-border rounded-sm"
+            />
+            <input
+              id="semantic-date-from"
+              name="searchDateFrom"
+              aria-label="Date from"
+              type="date"
+              value={searchDateFrom}
+              onChange={(e) => setSearchDateFrom(e.target.value)}
+              className="px-2.5 py-1.5 bg-canvas border border-canvas-border rounded-sm"
+            />
+            <input
+              id="semantic-date-to"
+              name="searchDateTo"
+              aria-label="Date to"
+              type="date"
+              value={searchDateTo}
+              onChange={(e) => setSearchDateTo(e.target.value)}
+              className="px-2.5 py-1.5 bg-canvas border border-canvas-border rounded-sm"
+            />
+          </div>
+        </form>
+
+        {searchError && (
+          <div className="p-3 bg-critical-soft border border-critical/35 rounded-sm text-[12.5px] text-critical-dark">
+            {searchError}
+          </div>
+        )}
+
+        {searchResponse && (
+          <div className="space-y-3 pt-2 border-t border-canvas-border">
+            <div className="flex items-center justify-between flex-wrap gap-2 text-[12px] text-ink-secondary">
+              <span>
+                Showing <strong>{searchResponse.results.length}</strong> of <strong>{searchResponse.total}</strong> matches ({searchResponse.mode} · {searchResponse.model_name})
+              </span>
+              {searchResponse.indexed_count === 0 && searchMode !== "keyword" && (
+                <span className="text-[#92400E]">No indexed embeddings yet — click &ldquo;Index Segments&rdquo; to index transcripts.</span>
+              )}
+            </div>
+
+            {searchResponse.results.length === 0 ? (
+              <div className="p-6 text-center text-[13px] text-ink-tertiary bg-canvas-subtle border border-canvas-border rounded-sm">
+                No matching transcript passages found for the selected query and filters.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {searchResponse.results.map((item) => (
+                  <div key={item.result_id} className="p-4 bg-[#F7F9F7] border border-canvas-border rounded-sm space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-[11.5px]">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="px-2 py-0.5 bg-white border border-[#138A50]/35 text-[#064E32] font-medium rounded-sm">
+                          {item.language_label}
+                        </span>
+                        <span className="font-mono text-ink-secondary">
+                          {item.speaker_label} · {formatDuration(item.start_time_sec)}–{formatDuration(item.end_time_sec)}
+                        </span>
+                        {item.detection_category_name && (
+                          <span className="px-2 py-0.5 bg-[#FAF6E6] border border-[#E2DCC5] text-[#36462E] rounded-sm font-medium">
+                            {item.detection_category_name}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 font-mono text-[11px] text-ink-secondary">
+                        <span>Semantic: {Math.round(item.similarity_score * 100)}%</span>
+                        <span>Keyword: {Math.round(item.keyword_score * 100)}%</span>
+                        <span className="font-semibold text-[#064E32]">Combined: {Math.round(item.combined_score * 100)}%</span>
+                      </div>
+                    </div>
+                    <p className="text-[13.5px] text-ink leading-relaxed">“{item.excerpt}”</p>
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-ink-tertiary">
+                      <span>
+                        {item.recording_reference ? `Recording ${item.recording_reference}` : "Live Session"} · {formatDateTime(item.created_at)} · {item.search_model_version}
+                      </span>
+                      <div className="flex items-center gap-3 font-medium">
+                        {item.recording_id && (
+                          <Link href={`/recordings?id=${item.recording_id}`} className="text-[#064E32] hover:underline">
+                            Open Recording →
+                          </Link>
+                        )}
+                        <Link href="/transcripts" className="text-[#064E32] hover:underline">
+                          Transcript Explorer →
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>

@@ -88,7 +88,12 @@ class ClassificationOutput:
     should_alert: bool = False
     should_create_incident: bool = False
     model_name: str = "contextual-rules-v1"
+    model_version: str = "1.0.0"
+    language_id_version: str = "lid-script-v1"
     config_version: int = 1
+    rule_match_strength: Optional[float] = None
+    matched_rules: List[dict] = field(default_factory=list)
+    explanation_details: dict = field(default_factory=dict)
     evidence_strength: str = "RULE_BASED_SCORE"  # RULE_BASED_SCORE | AUXILIARY_ML_SCORE | SUPPRESSED_BY_CONTEXT | NO_INDICATOR
 
 
@@ -277,6 +282,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
         # also contributes a signal or action cue (prevents repeating old alerts on routine lines).
         scores: dict[str, float] = {}
         matched_by_cat: dict[str, List[str]] = {}
+        matched_rules_by_cat: dict[str, List[dict]] = {}
         current_has_signal = False
 
         for rule in rules:
@@ -286,6 +292,16 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 current_has_signal = True
                 scores[rule.category_code] = scores.get(rule.category_code, 0.0) + float(rule.weight)
                 matched_by_cat.setdefault(rule.category_code, []).append(rule.phrase)
+                matched_rules_by_cat.setdefault(rule.category_code, []).append({
+                    "rule_id": rule.id,
+                    "phrase": rule.phrase,
+                    "category_code": rule.category_code,
+                    "rule_type": rule.rule_type,
+                    "weight": float(rule.weight),
+                    "language_code": rule.language_code,
+                    "version": rule.version,
+                    "source": "db_rule",
+                })
 
         if neighbor_context and (current_has_signal or direct_marker):
             for rule in rules:
@@ -295,6 +311,16 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 if rule.phrase not in already and _phrase_matches(combined_lower, rule.phrase):
                     scores[rule.category_code] = scores.get(rule.category_code, 0.0) + float(rule.weight)
                     matched_by_cat.setdefault(rule.category_code, []).append(rule.phrase)
+                    matched_rules_by_cat.setdefault(rule.category_code, []).append({
+                        "rule_id": rule.id,
+                        "phrase": rule.phrase,
+                        "category_code": rule.category_code,
+                        "rule_type": rule.rule_type,
+                        "weight": float(rule.weight),
+                        "language_code": rule.language_code,
+                        "version": rule.version,
+                        "source": "neighbor_db_rule",
+                    })
 
         # Remove routine if no rule signals matched — check unusual/coded talk & ML baseline
         if not scores:
@@ -311,17 +337,41 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 )
                 if fallback_code is not None:
                     cat = categories[fallback_code]
+                    expl = (
+                        f"Why flagged: {cat.name} — matched {', '.join(unusual_hits[:3])}. "
+                        "Requires human officer verification."
+                    )
                     return ClassificationOutput(
                         category_code=fallback_code,
                         category_name=cat.name,
                         priority=cat.default_priority,
                         context_classification="DIRECT_INDICATOR",
-                        confidence=0.68,
-                        explanation=(
-                            f"Why flagged: {cat.name} — matched {', '.join(unusual_hits[:3])}. "
-                            "Requires human officer verification."
-                        ),
+                        confidence=None,
+                        rule_match_strength=0.68,
+                        explanation=expl,
                         matched_signals=unusual_hits[:3],
+                        matched_rules=[
+                            {
+                                "rule_id": None,
+                                "phrase": h,
+                                "category_code": fallback_code,
+                                "rule_type": "UNUSUAL_TALK_CUE",
+                                "weight": 0.5,
+                                "language_code": language_code,
+                                "version": config_version,
+                                "source": "contextual_cue",
+                            }
+                            for h in unusual_hits[:3]
+                        ],
+                        explanation_details={
+                            "why_summary": expl,
+                            "context_classification": "DIRECT_INDICATOR",
+                            "context_reason": "Direct evasive or coded-talk cues detected without hypothetical or reported-speech framing.",
+                            "context_cue": direct_marker or unusual_marker,
+                            "rule_match_strength": 0.68,
+                            "model_confidence": None,
+                            "suppressed": False,
+                        },
                         should_alert=True,
                         should_create_incident=False,
                         model_name=self.MODEL_NAME,
@@ -336,17 +386,41 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                     ml_label, margin = ml_pred
                     if ml_label.startswith("Offensive_") and margin >= 0.35:
                         cat = categories["ABUSE"]
+                        ml_conf = round(min(0.85, max(0.50, 0.55 + margin * 0.25)), 2)
+                        expl = (
+                            f"Preliminary offensive-language flag ({ml_label}, margin {margin}) from trained "
+                            "DravidianCodeMix v2 model. Domain note: trained on YouTube comments — human verification required."
+                        )
                         return ClassificationOutput(
                             category_code="ABUSE",
                             category_name=cat.name,
                             priority=cat.default_priority,
                             context_classification="DIRECT_INDICATOR",
-                            confidence=round(min(0.85, max(0.50, 0.55 + margin * 0.25)), 2),
-                            explanation=(
-                                f"Preliminary offensive-language flag ({ml_label}, margin {margin}) from trained "
-                                "DravidianCodeMix v2 model. Domain note: trained on YouTube comments — human verification required."
-                            ),
+                            confidence=ml_conf,
+                            rule_match_strength=None,
+                            explanation=expl,
                             matched_signals=[ml_label],
+                            matched_rules=[
+                                {
+                                    "rule_id": None,
+                                    "phrase": ml_label,
+                                    "category_code": "ABUSE",
+                                    "rule_type": "AUXILIARY_ML",
+                                    "weight": ml_conf,
+                                    "language_code": language_code,
+                                    "version": config_version,
+                                    "source": "auxiliary_ml",
+                                }
+                            ],
+                            explanation_details={
+                                "why_summary": expl,
+                                "context_classification": "DIRECT_INDICATOR",
+                                "context_reason": "Auxiliary ML classifier flagged offensive phrasing without hypothetical or reported-speech markers.",
+                                "context_cue": ml_label,
+                                "rule_match_strength": None,
+                                "model_confidence": ml_conf,
+                                "suppressed": False,
+                            },
                             should_alert=True,
                             should_create_incident=False,
                             model_name="dcm-kn-en-charword-v2+rules",
@@ -354,14 +428,26 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                             evidence_strength="AUXILIARY_ML_SCORE",
                         )
 
+            routine_expl = "No configured threat, abuse, distress, or prohibited-activity indicators detected in segment."
             return ClassificationOutput(
                 category_code="ROUTINE",
                 category_name=categories["ROUTINE"].name if "ROUTINE" in categories else "Routine Communication",
                 priority="INFO",
                 context_classification="ROUTINE_CONTEXT",
                 confidence=None,
-                explanation="No configured threat, abuse, distress, or prohibited-activity indicators detected in segment.",
+                rule_match_strength=None,
+                explanation=routine_expl,
                 matched_signals=[],
+                matched_rules=[],
+                explanation_details={
+                    "why_summary": routine_expl,
+                    "context_classification": "ROUTINE_CONTEXT",
+                    "context_reason": "Ordinary communication with no threat, contraband, escape, or coercion indicators.",
+                    "context_cue": None,
+                    "rule_match_strength": None,
+                    "model_confidence": None,
+                    "suppressed": False,
+                },
                 should_alert=False,
                 should_create_incident=False,
                 model_name=self.MODEL_NAME,
@@ -374,6 +460,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
         cat = categories[best_code]
         raw_score = scores[best_code]
         matched = matched_by_cat.get(best_code, [])
+        matched_rules = matched_rules_by_cat.get(best_code, [])
 
         # Apply contextual adjustment — crucial requirement from PS-7
         if hypothetical_marker:
@@ -383,6 +470,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             should_alert = False
             should_incident = False
             ev_strength = "SUPPRESSED_BY_CONTEXT"
+            context_reason = f"Discussion appears hypothetical, negated, or fictional (cue: '{hypothetical_marker}')."
             explanation = (
                 f"Candidate indicator(s) for '{cat.name}' detected ({', '.join(matched[:3])}), "
                 f"but contextual cue '{hypothetical_marker}' suggests hypothetical, negated, or fictional speech. "
@@ -395,6 +483,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             should_alert = best_code == "EMERGENCY_DISTRESS"
             should_incident = False
             ev_strength = "SUPPRESSED_BY_CONTEXT"
+            context_reason = f"Phrase appears attributed to another speaker or news report (cue: '{reported_marker}')."
             explanation = (
                 f"Phrase(s) associated with '{cat.name}' ({', '.join(matched[:3])}) appear in reported speech or news context "
                 f"(context cue: '{reported_marker}'). Lowered priority — verify whether the speaker is quoting/reporting "
@@ -423,25 +512,42 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             action_note = f" + cue '{direct_marker}'" if direct_marker else ""
             if should_alert:
                 ev_strength = "RULE_MATCH_CONFIRMED"
+                context_reason = (
+                    f"Direct contextual indicator: {len(matched)} rule signal(s) matched"
+                    + (f" with actionability cue '{direct_marker}'." if direct_marker else ".")
+                )
                 explanation = (
                     f"Why flagged: {cat.name} — matched {', '.join(matched[:4])}{action_note}. "
                     "Requires human verification."
                 )
             else:
                 ev_strength = "KEYWORD_HIGHLIGHT_ONLY"
+                context_reason = "Single isolated keyword without threat or planning context; highlighted only without raising an alert."
                 explanation = (
                     f"Keyword highlight only ({', '.join(matched[:3])}); "
                     "no threat or plan context — no alert raised."
                 )
 
+        rule_strength = round(adjusted_score, 2)
         return ClassificationOutput(
             category_code=best_code,
             category_name=cat.name,
             priority=priority,
             context_classification=context_cls,
-            confidence=round(adjusted_score, 2),
+            confidence=rule_strength,
+            rule_match_strength=rule_strength,
             explanation=explanation,
             matched_signals=matched,
+            matched_rules=matched_rules,
+            explanation_details={
+                "why_summary": explanation,
+                "context_classification": context_cls,
+                "context_reason": context_reason,
+                "context_cue": hypothetical_marker or reported_marker or direct_marker,
+                "rule_match_strength": rule_strength,
+                "model_confidence": None,
+                "suppressed": ev_strength == "SUPPRESSED_BY_CONTEXT" and not should_alert,
+            },
             should_alert=should_alert,
             should_create_incident=should_incident,
             model_name=self.MODEL_NAME,

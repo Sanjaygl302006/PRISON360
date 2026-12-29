@@ -288,6 +288,45 @@ class TranscriptCorrection(Base):
     segment: Mapped["TranscriptSegment"] = relationship("TranscriptSegment", back_populates="corrections")
 
 
+class TranscriptEmbedding(Base):
+    """Separate vector storage linked to original transcript segments (never alters evidence)."""
+
+    __tablename__ = "transcript_embeddings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    segment_id: Mapped[str] = mapped_column(String(36), ForeignKey("transcript_segments.id"), nullable=False, index=True)
+    recording_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("recordings.id"), nullable=True, index=True)
+    live_session_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("live_sessions.id"), nullable=True, index=True)
+    prison_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("prisons.id"), nullable=True, index=True)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    model_name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    model_version: Mapped[str] = mapped_column(String(40), default="1.0.0")
+    dimensions: Mapped[int] = mapped_column(Integer, default=256)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)  # PENDING | PROCESSING | COMPLETED | FAILED | OUTDATED
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    embedding_vector: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class EmbeddingJob(Base):
+    """Tracks batch embedding and re-indexing jobs without blocking live ASR."""
+
+    __tablename__ = "embedding_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    job_type: Mapped[str] = mapped_column(String(30), default="INDEX_MISSING")  # INDEX_MISSING | REINDEX_ALL
+    model_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)  # PENDING | PROCESSING | COMPLETED | FAILED
+    total_segments: Mapped[int] = mapped_column(Integer, default=0)
+    processed_segments: Mapped[int] = mapped_column(Integer, default=0)
+    failed_segments: Mapped[int] = mapped_column(Integer, default=0)
+    error_message: Mapped[str] = mapped_column(Text, default="")
+    requested_by_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class DetectionCategory(Base):
     __tablename__ = "detection_categories"
 
@@ -350,8 +389,12 @@ class Detection(Base):
     evidence_strength: Mapped[str] = mapped_column(String(40), default="RULE_BASED_SCORE")
     explanation: Mapped[str] = mapped_column(Text, default="")
     matched_signals: Mapped[list] = mapped_column(JSON, default=list)
+    matched_rule_ids: Mapped[list] = mapped_column(JSON, default=list)
     model_name: Mapped[str] = mapped_column(String(80), default="contextual-rules-v1")
+    model_version: Mapped[str] = mapped_column(String(80), default="1.0.0")
+    language_id_version: Mapped[str] = mapped_column(String(40), default="lid-script-v1")
     config_version: Mapped[int] = mapped_column(Integer, default=1)
+    explanation_details: Mapped[dict] = mapped_column(JSON, default=dict)
     review_status: Mapped[str] = mapped_column(String(30), default="PENDING_REVIEW")
     is_demo_data: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)

@@ -99,8 +99,12 @@ def analyze_and_persist_segment(
         evidence_strength=result.evidence_strength,
         explanation=result.explanation,
         matched_signals=result.matched_signals,
+        matched_rule_ids=result.matched_rules,
         model_name=result.model_name,
+        model_version=result.model_version,
+        language_id_version=result.language_id_version,
         config_version=result.config_version,
+        explanation_details=result.explanation_details,
         review_status="PENDING_REVIEW" if result.should_alert else "AUTO_ROUTINE",
         is_demo_data=is_demo_data,
     )
