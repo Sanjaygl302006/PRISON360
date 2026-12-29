@@ -2,143 +2,98 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowRight, Lock, Shield, UserPlus } from "lucide-react";
-import { apiFetch, setStoredToken } from "@/lib/api";
+import { AlertCircle, ArrowRight, Lock, Shield } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+
+function landingPathForRole(roleCode?: string): string {
+  const r = (roleCode || "").toUpperCase();
+  if (r === "CONSTABLE") return "/constable";
+  if (r === "ANNOTATOR") return "/annotations";
+  return "/";
+}
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
-  const [setupRequired, setSetupRequired] = useState(false);
-  const [checking, setChecking] = useState(true);
-
-  const [fullName, setFullName] = useState("");
-  const [facility, setFacility] = useState("");
+  const { user, login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    apiFetch<{ setup_required: boolean }>("/auth/setup-status")
-      .then((res) => setSetupRequired(Boolean(res.setup_required)))
-      .catch(() => setSetupRequired(false))
-      .finally(() => setChecking(false));
-  }, []);
+    if (user) {
+      router.replace(landingPathForRole(user.role?.code));
+    }
+  }, [user, router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     setSubmitting(true);
     try {
-      if (setupRequired) {
-        const res = await apiFetch<{ access_token: string }>("/auth/setup", {
-          method: "POST",
-          body: JSON.stringify({
-            email,
-            password,
-            full_name: fullName,
-            facility: facility || "Unassigned",
-            role_code: "ADMIN",
-          }),
-        });
-        setStoredToken(res.access_token);
-        window.location.href = "/";
-      } else {
-        await login(email, password);
-        router.push("/");
-      }
+      const loggedIn = await login(email.trim(), password);
+      router.replace(landingPathForRole(loggedIn.role?.code));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed.");
+      setError(err instanceof Error ? err.message : "Invalid login ID or password.");
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-12 bg-canvas text-ink">
-      {/* Left Institutional Brand Column — Clean Soft Sand + Olive */}
-      <div className="lg:col-span-5 bg-[#FAF6E6] text-[#1D2418] border-b lg:border-b-0 lg:border-r border-[#E2DCC5] p-8 sm:p-12 lg:p-14 flex flex-col justify-between">
+    <div className="min-h-screen grid lg:grid-cols-12 bg-[#F6F5EF] text-ink">
+      {/* Left Karnataka Prisons Brand Column */}
+      <div className="lg:col-span-5 bg-[#0F2619] text-white p-8 sm:p-12 flex flex-col justify-between relative overflow-hidden">
         <div>
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 bg-white border border-[#D4CCB0] flex items-center justify-center rounded-sm">
-              <Shield className="w-5 h-5 text-[#4A5D3F]" />
-            </div>
+            <img
+              src="/images/karnataka-emblem.png"
+              alt="Government of Karnataka"
+              className="w-12 h-10 object-contain"
+            />
             <div>
-              <div className="font-display text-xl font-bold tracking-tight text-[#36462E] leading-none">
-                PRISON<span className="text-[#647A56]">360</span>
-              </div>
-              <div className="text-[10px] uppercase tracking-[0.16em] text-[#5B6B51] mt-1">
-                Voice Intelligence Platform
-              </div>
+              <div className="text-[13px] font-semibold">Government of Karnataka</div>
+              <div className="text-[11px] text-[#B7C9BD]">Home Department – Prisons</div>
             </div>
           </div>
 
-          <h1 className="mt-12 lg:mt-20 text-3xl sm:text-[38px] font-display font-bold leading-[1.14] tracking-tight text-[#36462E]">
-            Listen. Understand.
-            <br />
-            Detect. <span className="text-[#647A56]">Verify.</span>
-          </h1>
-          <p className="mt-5 text-[14px] leading-relaxed text-[#4A5643] max-w-md">
-            Operational voice intelligence for authorised prison communication
-            screening, multilingual transcription, contextual review suggestions,
-            and auditable evidence management.
-          </p>
+          <div className="mt-12">
+            <div className="font-display text-3xl font-extrabold tracking-tight">
+              PRISON<span className="text-[#E5B84B]">360</span>
+            </div>
+            <p className="mt-2 text-[14px] text-[#C8D8CE]">
+              Prison Visit &amp; Constable Allotment System
+            </p>
+          </div>
 
-          <div className="mt-10 pt-8 border-t border-[#E2DCC5] grid grid-cols-2 gap-6 text-[12px]">
-            <div>
-              <div className="text-[#36462E] font-semibold uppercase tracking-wider text-[10px]">
-                Human Verification
-              </div>
-              <p className="mt-1.5 text-[#5B6B51] leading-relaxed">
-                AI flags are preliminary indicators requiring authorised officer review.
-              </p>
+          <div className="mt-8 p-4 rounded-lg bg-[#163624] border border-[#28533B] text-[12.5px] text-[#D7E4DB] space-y-2">
+            <div className="flex items-center gap-2 font-semibold text-[#E5B84B]">
+              <Shield className="w-4 h-4" /> Authorised Personnel Only
             </div>
-            <div>
-              <div className="text-[#36462E] font-semibold uppercase tracking-wider text-[10px]">
-                Accountable Access
-              </div>
-              <p className="mt-1.5 text-[#5B6B51] leading-relaxed">
-                Scoped role permissions, SHA-256 evidence hashing, and audit logs.
-              </p>
-            </div>
+            <p className="leading-relaxed">
+              Accounts are provisioned exclusively by the Super Admin. Constables and administrators sign in directly with their assigned Login ID and password.
+            </p>
           </div>
         </div>
 
-        <div className="mt-12 text-[11px] text-[#737F69]">
-          Authorised Personnel Only · All Access Is Audited
+        <div className="mt-10 pt-4 border-t border-[#214531] text-center">
+          <div className="font-display text-sm font-bold">Karnataka Prisons</div>
+          <div className="text-[11px] text-[#9BB2A2]">Security | Reform | Rehabilitation</div>
         </div>
       </div>
 
-      {/* Right Sign-In / Setup Form */}
-      <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-12 bg-canvas">
-        <div className="w-full max-w-[420px] bg-canvas-surface border border-canvas-border rounded-sm p-8">
-          {checking ? (
-            <div className="text-sm text-ink-secondary">Checking system status…</div>
-          ) : (
-            <>
-              <div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.12em] uppercase text-ink-secondary">
-                {setupRequired ? (
-                  <>
-                    <UserPlus className="w-3.5 h-3.5 text-amberx" />
-                    One-Time System Setup
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-3.5 h-3.5 text-amberx" />
-                    Authorised Sign-In
-                  </>
-                )}
-              </div>
-              <h2 className="mt-2 text-2xl font-display font-semibold tracking-tight text-ink">
-                {setupRequired ? "Create Administrator Account" : "Access Console"}
-              </h2>
-              <p className="mt-1.5 text-[13px] text-ink-secondary">
-                {setupRequired
-                  ? "No users exist yet. Create the initial administrator account to secure this instance."
-                  : "Enter your department credentials to continue."}
-              </p>
+      {/* Right Direct Login Form */}
+      <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-12">
+        <div className="w-full max-w-md bg-white border border-[#DCD8C8] rounded-lg shadow-sm p-7 sm:p-8">
+          <div className="flex items-center gap-2 text-[#153523] font-display text-xl font-bold">
+            <Lock className="w-5 h-5 text-[#246A3D]" />
+            <span>Sign In</span>
+          </div>
+          <p className="text-[13px] text-[#526358] mt-1">
+            Enter your assigned Login ID and password to access your dashboard.
+          </p>
 
+<<<<<<< HEAD
               {error && (
                 <div className="mt-5 p-3 bg-critical-soft border border-critical/35 rounded-sm flex items-start gap-2.5 text-[13px] text-critical-dark">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -218,7 +173,55 @@ export default function LoginPage() {
                 </button>
               </form>
             </>
+=======
+          {error && (
+            <div className="mt-4 p-3 rounded bg-[#FDF3F3] border border-[#EAC6C6] text-[12.5px] text-[#8A2424] flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+>>>>>>> upstream/main
           )}
+
+          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+            <div>
+              <label htmlFor="login-email" className="block text-[12px] font-semibold text-[#24372B] mb-1">
+                Login ID (Email)
+              </label>
+              <input
+                id="login-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@karnataka.gov.in"
+                className="w-full px-3 py-2.5 bg-[#FAF9F5] border border-[#D4D0C2] rounded text-[13.5px] focus:outline-none focus:border-[#184029]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="login-password" className="block text-[12px] font-semibold text-[#24372B] mb-1">
+                Password
+              </label>
+              <input
+                id="login-password"
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-3 py-2.5 bg-[#FAF9F5] border border-[#D4D0C2] rounded text-[13.5px] focus:outline-none focus:border-[#184029]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-2.5 px-4 bg-[#184029] hover:bg-[#102E1D] disabled:opacity-60 text-white font-semibold text-[13.5px] rounded inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <span>{submitting ? "Signing in…" : "Sign In"}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
         </div>
       </div>
     </div>

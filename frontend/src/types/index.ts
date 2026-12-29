@@ -42,9 +42,13 @@ export interface TranscriptSegment {
   start_time_sec: number;
   end_time_sec: number;
   speaker_label: string;
+  speaker_uncertainty?: boolean;
   language_code: string;
   language_label: string;
+  source_language_code?: string | null;
+  text_mode?: string;
   text: string;
+  translated_text?: string | null;
   asr_confidence?: number | null;
   is_flagged: boolean;
   created_at: string;
@@ -60,10 +64,13 @@ export interface Detection {
   priority: string;
   context_classification: string;
   transcript_excerpt: string;
+  surrounding_context?: string;
+  english_translation?: string | null;
   start_time_sec: number;
   end_time_sec: number;
   language_code: string;
   confidence?: number | null;
+  evidence_strength?: string;
   explanation: string;
   matched_signals: string[];
   model_name: string;

@@ -305,19 +305,49 @@ def readiness_check(db: Session = Depends(get_db)):
 
 @api_router.get("/intelligence/status", tags=["AI Intelligence"])
 def intelligence_status(current_user: User = Depends(get_current_user)):
+    from app.services.diarization_adapter import get_diarization_adapter
+    from app.services.ml_offensive_adapter import get_offensive_ml_classifier
+
     settings = get_settings()
+    off_ml = get_offensive_ml_classifier()
+    off_ready = off_ml.is_available()
+    asr_info = get_asr_adapter().status_info()
+    if asr_info.get("provider") == "sarvam":
+        asr_info["multilingual_strategy"] = (
+            f"Native-language transcription ONLY via Sarvam AI ({asr_info.get('model_size')}, "
+            f"mode={asr_info.get('mode')}, zero English translation). "
+            "Supports Kannada, Hindi, English, Tamil, Telugu, and code-mixed speech. "
+            "Consented demo / approved deployment only — audio is sent to Sarvam AI cloud API."
+        )
+    else:
+        asr_info["multilingual_strategy"] = (
+            "Native-language transcription ONLY (task='transcribe', translation disabled). "
+            "Note: faster-whisper (small) has weak native Kannada script accuracy; "
+            "set SARVAM_API_KEY in .env to enable Sarvam AI or use a Kannada-specialized local model."
+        )
     return {
-        "asr": get_asr_adapter().status_info(),
+        "asr": asr_info,
+        "diarization": get_diarization_adapter().status_info(),
         "classifier": {
             "provider": settings.classifier_provider,
-            "model_name": "contextual-rules-v1",
+            "model_name": "contextual-rules-v1 + dcm-kn-en-charword-v2" if off_ready else "contextual-rules-v1",
+            "auxiliary_ml_model": {
+                "model_id": off_ml.model_id,
+                "available": off_ready,
+                "scope": "Kannada / Kannada-English abusive language fallback ONLY (trained on YouTube comments, NOT prison threats).",
+                "format": "Pure NumPy/JSON portable weights (zero pickle skew)",
+            },
             "capabilities": [
-                "Contextual negation & hypothetical suppression",
-                "Reported-speech de-escalation",
-                "Multilingual segment-level language ID (KN / EN / HI / mixed)",
-                "Versioned administrator-managed indicator rules",
+                "Contextual negation, news-report & hypothetical suppression",
+                "Reported-speech de-escalation across surrounding segments",
+                "Source-language preservation separate from English translation",
+                "Versioned administrator-managed indicator rules (11 categories incl. Extortion & Bribery)",
             ],
-            "note": "Local-first deterministic contextual engine. No external LLM API required. All outputs are preliminary indicators requiring human verification.",
+            "note": (
+                "Local-first deterministic contextual engine with rule-based indicator scores "
+                "(NOT calibrated probabilities). No external LLM API required. All outputs are "
+                "preliminary indicators requiring human verification."
+            ),
         },
         "ethics_guardrails": {
             "voice_id_as_proof_of_identity": False,
@@ -652,23 +682,29 @@ async def upload_recording(
         rec.asr_engine_used = asr_result.engine
         rec.processing_note = asr_result.note
         if asr_result.status == "COMPLETED" and asr_result.segments:
-            prev_txt = ""
+            n_segs = len(asr_result.segments)
             for idx, seg in enumerate(asr_result.segments):
+                prev_ctx = asr_result.segments[idx - 1].text if idx > 0 else ""
+                next_ctx = asr_result.segments[idx + 1].text if idx + 1 < n_segs else ""
+                neighbor = " | ".join(x for x in (prev_ctx, next_ctx) if x)
                 _, _, alert, _ = analyze_and_persist_segment(
                     db=db,
                     text=seg.text,
                     start_time_sec=seg.start_time_sec,
                     end_time_sec=seg.end_time_sec,
                     speaker_label=seg.speaker_label,
+                    speaker_uncertainty=seg.speaker_uncertainty,
                     asr_confidence=seg.confidence,
                     recording=rec,
                     segment_index=idx,
-                    neighbor_context=prev_txt,
+                    neighbor_context=neighbor,
+                    source_language_code=seg.detected_language or lang_arg,
+                    text_mode=seg.text_mode,
+                    translated_text=seg.translated_text,
                     is_demo_data=False,
                 )
                 if alert:
                     created_alerts.append(alert)
-                prev_txt = seg.text
             rec.processing_status = "COMPLETED"
             rec.analyzed_at = datetime.now(timezone.utc)
         else:
@@ -796,35 +832,66 @@ async def reprocess_recording_asr(
 
     created_alerts: List[Alert] = []
     if asr_result.status == "COMPLETED" and asr_result.segments:
-        # Clear previous segments & unreviewed auto-detections for clean re-analysis
-        db.query(Incident).filter(Incident.recording_id == rec.id, Incident.is_auto_generated == True).delete(synchronize_session=False)  # noqa: E712
-        db.query(Alert).filter(Alert.recording_id == rec.id).delete(synchronize_session=False)
-        db.query(Detection).filter(Detection.recording_id == rec.id).delete(synchronize_session=False)
+        # Preserve human-reviewed alerts and incidents! Only remove unreviewed NEW/PENDING records
+        # linked to this recording before inserting fresh segments & detections.
+        db.query(Incident).filter(
+            Incident.recording_id == rec.id,
+            Incident.is_auto_generated == True,  # noqa: E712
+            Incident.status == "PENDING_REVIEW",
+        ).delete(synchronize_session=False)
+        db.query(Alert).filter(
+            Alert.recording_id == rec.id,
+            Alert.status == "NEW",
+        ).delete(synchronize_session=False)
+        # Detach any remaining reviewed alerts' FK to old detections before replacing detections
+        remaining_det_ids = {
+            a.detection_id for a in db.query(Alert).filter(Alert.recording_id == rec.id).all() if a.detection_id
+        }
+        del_det_q = db.query(Detection).filter(Detection.recording_id == rec.id)
+        if remaining_det_ids:
+            del_det_q = del_det_q.filter(~Detection.id.in_(remaining_det_ids))
+        del_det_q.delete(synchronize_session=False)
+        # Detach segment references from any retained reviewed detections
+        if remaining_det_ids:
+            db.query(Detection).filter(Detection.id.in_(remaining_det_ids)).update(
+                {Detection.segment_id: None}, synchronize_session=False
+            )
         db.query(TranscriptSegment).filter(TranscriptSegment.recording_id == rec.id).delete(synchronize_session=False)
         rec.detected_languages = []
         db.flush()
 
-        prev_txt = ""
+        n_segs = len(asr_result.segments)
         for idx, seg in enumerate(asr_result.segments):
+            prev_ctx = asr_result.segments[idx - 1].text if idx > 0 else ""
+            next_ctx = asr_result.segments[idx + 1].text if idx + 1 < n_segs else ""
+            neighbor = " | ".join(x for x in (prev_ctx, next_ctx) if x)
             _, _, alert, _ = analyze_and_persist_segment(
                 db=db,
                 text=seg.text,
                 start_time_sec=seg.start_time_sec,
                 end_time_sec=seg.end_time_sec,
                 speaker_label=seg.speaker_label,
+                speaker_uncertainty=seg.speaker_uncertainty,
                 asr_confidence=seg.confidence,
                 recording=rec,
                 segment_index=idx,
-                neighbor_context=prev_txt,
+                neighbor_context=neighbor,
+                source_language_code=seg.detected_language or lang_arg,
+                text_mode=seg.text_mode,
+                translated_text=seg.translated_text,
                 is_demo_data=rec.is_demo_data,
             )
             if alert:
                 created_alerts.append(alert)
-            prev_txt = seg.text
         rec.processing_status = "COMPLETED"
         rec.analyzed_at = datetime.now(timezone.utc)
     else:
-        rec.processing_status = asr_result.status
+        # Never silently replace existing original transcripts when ASR fails or returns 0 segments!
+        existing_seg_cnt = db.query(func.count(TranscriptSegment.id)).filter(TranscriptSegment.recording_id == rec.id).scalar() or 0
+        if existing_seg_cnt == 0:
+            rec.processing_status = asr_result.status
+        else:
+            rec.processing_note = f"{asr_result.note} (Preserved {existing_seg_cnt} existing transcript segment(s).)"
 
     record_audit_event(
         db,
@@ -1505,7 +1572,8 @@ async def transcribe_live_chunk(
 
     data = await file.read()
     if len(data) < 200:
-        return {"status": "SKIPPED", "engine": "faster-whisper", "items": []}
+        active_provider = get_asr_adapter().status_info().get("provider", "asr")
+        return {"status": "SKIPPED", "engine": active_provider, "items": []}
 
     ext = Path(file.filename or "chunk.webm").suffix.lower() or ".webm"
     tmp_path: Optional[Path] = None
@@ -1535,20 +1603,32 @@ async def transcribe_live_chunk(
     items = []
     created_alerts: List[Alert] = []
 
-    for seg_data in asr_res.segments:
+    n_segs = len(asr_res.segments)
+    for local_i, seg_data in enumerate(asr_res.segments):
         txt = seg_data.text.strip()
         if not txt:
             continue
+        prev_ctx = asr_res.segments[local_i - 1].text if local_i > 0 else ""
+        next_ctx = asr_res.segments[local_i + 1].text if local_i + 1 < n_segs else ""
+        neighbor = " | ".join(x for x in (prev_ctx, next_ctx) if x)
         seg, det, alert, inc = analyze_and_persist_segment(
             db=db,
             text=txt,
             start_time_sec=start_time_sec + seg_data.start_time_sec,
             end_time_sec=start_time_sec + seg_data.end_time_sec,
-            speaker_label="Speaker 1",
+            speaker_label=seg_data.speaker_label,
+            speaker_uncertainty=seg_data.speaker_uncertainty,
             asr_confidence=seg_data.confidence,
             live_session=session,
             segment_index=idx,
+<<<<<<< HEAD
             neighbor_context=_recent_live_context(db, session.id),
+=======
+            neighbor_context=neighbor,
+            source_language_code=seg_data.detected_language or lang_arg,
+            text_mode=seg_data.text_mode,
+            translated_text=seg_data.translated_text,
+>>>>>>> upstream/main
             is_demo_data=False,
         )
         idx += 1

@@ -7,12 +7,16 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.integration_router import integration_router
+from app.api.annotations_router import annotations_router
 from app.api.prisoners_router import prisoners_router
 from app.api.router import api_router, ws_router
+from app.api.visits_router import visits_router, visits_ws_router
 from app.core.config import get_settings
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine, ensure_additive_columns
 from app.core.logging import configure_logging, get_logger
 from app.db_seed import seed_database
+from app.models import annotations as _annotations_models  # noqa: F401
 
 settings = get_settings()
 configure_logging(debug=settings.app_debug)
@@ -23,6 +27,7 @@ logger = get_logger("prison360.main")
 async def lifespan(_app: FastAPI):
     logger.info("startup_begin", app=settings.app_name, env=settings.app_env, sqlite=settings.is_sqlite)
     Base.metadata.create_all(bind=engine)
+    ensure_additive_columns()
     db = SessionLocal()
     try:
         seed_database(db)
@@ -47,6 +52,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.\d+\.\d+\.\d+)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -76,7 +82,11 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 app.include_router(prisoners_router, prefix=settings.api_v1_prefix)
+app.include_router(visits_router, prefix=settings.api_v1_prefix)
+app.include_router(annotations_router, prefix=settings.api_v1_prefix)
 app.include_router(ws_router, prefix=settings.api_v1_prefix)
+app.include_router(visits_ws_router, prefix=settings.api_v1_prefix)
+app.include_router(integration_router)
 
 
 @app.get("/", tags=["Health"])

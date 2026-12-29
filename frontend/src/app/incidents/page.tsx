@@ -6,6 +6,7 @@ import { Download, ShieldAlert } from "lucide-react";
 import { API_BASE, apiFetch, getStoredToken } from "@/lib/api";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
+import { EmptyState } from "@/components/EmptyState";
 import type { IncidentItem } from "@/types";
 
 export default function IncidentsPage() {
@@ -76,7 +77,14 @@ export default function IncidentsPage() {
 
       <div className="grid lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 bg-white border border-canvas-border rounded-sm divide-y divide-canvas-border max-h-[680px] overflow-y-auto">
-          {incidents.map((inc) => {
+          {incidents.length === 0 ? (
+            <EmptyState
+              icon={ShieldAlert}
+              title="No pending incidents"
+              description="Incidents are automatically registered only when a real detection meets alert escalation criteria."
+            />
+          ) : (
+            incidents.map((inc) => {
             const active = selected?.id === inc.id;
             return (
               <button
@@ -97,7 +105,8 @@ export default function IncidentsPage() {
                 </div>
               </button>
             );
-          })}
+          })
+          )}
         </div>
 
         <div className="lg:col-span-7">

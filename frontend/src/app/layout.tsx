@@ -4,9 +4,10 @@ import { AuthProvider } from "@/lib/auth";
 import { AppShell } from "@/components/AppShell";
 
 export const metadata: Metadata = {
-  title: "PRISON360 — Prison Voice Intelligence & Threat Detection",
+  title: "PRISON360 — Karnataka Prisons",
   description:
-    "AI-Powered Prison Voice Intelligence & Real-Time Threat Detection Platform. Listen. Understand. Detect. Verify.",
+    "Karnataka Prison Visit & Constable Allotment Platform.",
+  manifest: "/manifest.json",
 };
 
 export default function RootLayout({
@@ -17,6 +18,8 @@ export default function RootLayout({
   return (
     <html lang="en">
       <head>
+        <meta name="theme-color" content="#0F2619" />
+        <link rel="manifest" href="/manifest.json" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

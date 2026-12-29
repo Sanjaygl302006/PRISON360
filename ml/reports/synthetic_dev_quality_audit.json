@@ -1,0 +1,170 @@
+{
+  "distributions": {
+    "total_records": 30,
+    "by_source_type": {
+      "SYNTHETIC_DEVELOPMENT_ONLY": 30
+    },
+    "by_language": {
+      "en": 10,
+      "kn": 10,
+      "kn-en": 10
+    },
+    "by_primary_label": {
+      "ROUTINE_CONVERSATION": 3,
+      "POTENTIAL_THREAT": 3,
+      "ESCAPE_DISCUSSION": 3,
+      "EXTORTION_BLACKMAIL": 3,
+      "BRIBERY_CORRUPTION": 3,
+      "COORDINATED_ACTIVITY": 3,
+      "CONTRABAND_DISCUSSION": 3,
+      "HYPOTHETICAL_DISCUSSION": 3,
+      "FICTION_NEWS_MEDIA_QUOTATION": 3,
+      "UNCERTAIN_INSUFFICIENT_CONTEXT": 3
+    },
+    "by_context_type": {
+      "ORDINARY": 3,
+      "DIRECT": 18,
+      "JOKE_SARCASTIC": 2,
+      "HYPOTHETICAL": 1,
+      "NEWS_MEDIA_QUOTE": 2,
+      "FICTIONAL": 1,
+      "AMBIGUOUS": 3
+    },
+    "by_annotation_status": {
+      "ANNOTATED": 30
+    },
+    "by_consent_status": {
+      "NOT_APPLICABLE_SYNTHETIC": 30
+    }
+  },
+  "duplicates": {
+    "exact_duplicate_group_count": 0,
+    "exact_duplicate_groups": [],
+    "near_duplicate_pair_count": 0,
+    "near_duplicate_pairs": []
+  },
+  "training_readiness": {
+    "overall_status": "NOT_READY_INSUFFICIENT_REAL_DATA",
+    "total_input_records": 30,
+    "real_labelled_records": 0,
+    "synthetic_dev_records_excluded": 30,
+    "class_readiness": {
+      "ROUTINE_CONVERSATION": {
+        "real_labelled_count": 0,
+        "prototype_target": 50,
+        "reliable_target": 200,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "POTENTIAL_THREAT": {
+        "real_labelled_count": 0,
+        "prototype_target": 50,
+        "reliable_target": 200,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "ESCAPE_DISCUSSION": {
+        "real_labelled_count": 0,
+        "prototype_target": 50,
+        "reliable_target": 200,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "EXTORTION_BLACKMAIL": {
+        "real_labelled_count": 0,
+        "prototype_target": 50,
+        "reliable_target": 200,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "BRIBERY_CORRUPTION": {
+        "real_labelled_count": 0,
+        "prototype_target": 50,
+        "reliable_target": 200,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "COORDINATED_ACTIVITY": {
+        "real_labelled_count": 0,
+        "prototype_target": 50,
+        "reliable_target": 200,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "CONTRABAND_DISCUSSION": {
+        "real_labelled_count": 0,
+        "prototype_target": 50,
+        "reliable_target": 200,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "HYPOTHETICAL_DISCUSSION": {
+        "real_labelled_count": 0,
+        "prototype_target": 50,
+        "reliable_target": 200,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "FICTION_NEWS_MEDIA_QUOTATION": {
+        "real_labelled_count": 0,
+        "prototype_target": 50,
+        "reliable_target": 200,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "UNCERTAIN_INSUFFICIENT_CONTEXT": {
+        "real_labelled_count": 0,
+        "prototype_target": 50,
+        "reliable_target": 200,
+        "status": "INSUFFICIENT_DATA"
+      }
+    },
+    "language_readiness": {
+      "kn": {
+        "real_labelled_count": 0,
+        "prototype_target": 150,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "en": {
+        "real_labelled_count": 0,
+        "prototype_target": 150,
+        "status": "INSUFFICIENT_DATA"
+      },
+      "kn-en": {
+        "real_labelled_count": 0,
+        "prototype_target": 150,
+        "status": "INSUFFICIENT_DATA"
+      }
+    }
+  },
+  "inter_annotator_agreement": {
+    "paired_independent_count": 10,
+    "unpaired_pass1": 20,
+    "unpaired_pass2": 0,
+    "same_annotator_skipped": [],
+    "primary_percent_agreement": 0.8,
+    "primary_cohens_kappa": 0.7778,
+    "context_type_percent_agreement": 1.0,
+    "context_type_cohens_kappa": 1.0,
+    "disagreement_count": 2,
+    "disagreements": [
+      {
+        "conversation_id": "SYN-CONV-07",
+        "segment_id": "S01",
+        "language": "en",
+        "original_text": "Tomorrow night we will jump the back wall near the blind spot.",
+        "annotator_1": "anon_syn_01",
+        "annotator_1_primary": "ESCAPE_DISCUSSION",
+        "annotator_1_context": "DIRECT",
+        "annotator_2": "anon_syn_02",
+        "annotator_2_primary": "COORDINATED_ACTIVITY",
+        "annotator_2_context": "DIRECT",
+        "status": "DISAGREEMENT"
+      },
+      {
+        "conversation_id": "SYN-CONV-29",
+        "segment_id": "S01",
+        "language": "kn",
+        "original_text": "ನಾಳೆ ನೋಡಿಕೊಳ್ಳುತ್ತೇನೆ ಏನು ಮಾಡಬೇಕು ಅಂತ.",
+        "annotator_1": "anon_syn_01",
+        "annotator_1_primary": "UNCERTAIN_INSUFFICIENT_CONTEXT",
+        "annotator_1_context": "AMBIGUOUS",
+        "annotator_2": "anon_syn_02",
+        "annotator_2_primary": "POTENTIAL_THREAT",
+        "annotator_2_context": "AMBIGUOUS",
+        "status": "DISAGREEMENT"
+      }
+    ]
+  }
+}

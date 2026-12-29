@@ -46,16 +46,31 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
+<<<<<<< HEAD
     # AI / Speech Recognition (Offline Multilingual Voice AI)
     asr_provider: str = "auto"  # auto | faster_whisper | unavailable
     whisper_model_size: str = "small"
     whisper_asr_model: Optional[str] = None  # e.g. large-v3-turbo (overrides whisper_model_size)
+=======
+    # AI / Speech Recognition
+    asr_provider: str = "auto"  # auto | sarvam | faster_whisper | unavailable
+    whisper_model_size: str = "small"
+>>>>>>> upstream/main
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     model_dir: Optional[str] = None
     vad_threshold: float = 0.5
     denoise_enabled: bool = False
     lid_confidence_floor: float = 0.55
+
+    # Sarvam AI Cloud Speech-to-Text (opt-in via SARVAM_API_KEY; consented demo audio only)
+    sarvam_api_key: Optional[str] = None
+    sarvam_api_url: str = "https://api.sarvam.ai/speech-to-text"
+    sarvam_model: str = "saaras:v4"
+    sarvam_mode: str = "codemix"  # codemix | transcribe | verbatim (never automatic translate)
+    sarvam_timeout_seconds: float = 45.0
+    sarvam_chunk_seconds: float = 28.0  # Sarvam REST API limit is 30s per request
+    sarvam_fallback_to_local: bool = True
 
     # Contextual Classifier
     classifier_provider: str = "contextual_rules"
@@ -71,6 +86,9 @@ class Settings(BaseSettings):
     bootstrap_admin_email: Optional[str] = None
     bootstrap_admin_password: Optional[str] = None
     bootstrap_admin_name: str = "System Administrator"
+
+    # External team integration API key
+    integration_api_key: str = Field(default="dev-integration-key-change-me")
 
     @property
     def cors_origin_list(self) -> List[str]:

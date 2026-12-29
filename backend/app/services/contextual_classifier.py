@@ -29,8 +29,11 @@ REPORTED_SPEECH_MARKERS = [
     "he told me", "she told me", "they told me", "he said", "she said", "they said",
     "someone threatened", "heard him say", "heard them say", "lawyer said", "police said",
     "told the officer", "in my statement", "complaint that", "reported that",
-    "ಅವರು ಹೇಳಿದರು", "ಅವನು ಹೇಳಿದ", "ಹೇಳಿದ್ದಾನೆ",
-    "उसने कहा", "उन्होंने बताया", "किसी ने कहा", "बोल रहा था",
+    "news report", "in the news", "newspaper", "article said", "on tv", "headline",
+    "according to police", "court hearing", "read in the paper",
+    "ಅವರು ಹೇಳಿದರು", "ಅವನು ಹೇಳಿದ", "ಅವಳು ಹೇಳಿದಳು", "ಹೇಳಿದ್ದಾನೆ", "ಸುದ್ದಿಯಲ್ಲಿ", "ಪೇಪರ್‌ನಲ್ಲಿ", "ಟಿವಿಯಲ್ಲಿ",
+    "அவன் சொன்னான்", "அவர்கள் சொன்னார்கள்", "செய்தியில்",
+    "उसने कहा", "उन्होंने बताया", "किसी ने कहा", "बोल रहा था", "समाचार में", "खबर में", "अखबार में",
     "avanu helida", "avaru helidru", "usne kaha", "unhone bataya",
 ]
 
@@ -39,8 +42,9 @@ HYPOTHETICAL_MARKERS = [
     "in the movie", "in that film", "tv serial", "like a joke", "just joking",
     "if someone", "hypothetical", "never would", "would never", "i don't want to hurt",
     "not threatening", "don't hurt", "no violence", "stop fighting", "avoid trouble",
-    "ಸಿನಿಮಾದಲ್ಲಿ", "ತಮಾಷೆ", "ಜೋಕ್",
-    "फिल्म में", "मज़ाक", "मजाक", "अगर कोई",
+    "ಸಿನಿಮಾದಲ್ಲಿ", "ಚಿತ್ರದಲ್ಲಿ", "ತಮಾಷೆ", "ಜೋಕ್", "ಸುಮ್ಮನೆ ಹೇಳಿದೆ",
+    "படத்தில்", "சினிமாவில்", "தமாஷ்", "ஜோக்",
+    "फिल्म में", "मज़ाक", "मजाक", "अगर कोई", "कहानी में",
     "movie nalli", "joke maadte", "mazak tha", "film mein",
 ]
 
@@ -49,8 +53,9 @@ DIRECT_ACTION_MARKERS = [
     "tonight", "tomorrow", "right now", "when i get out", "when he comes",
     "i will", "we will", "you better", "make sure", "don't tell anyone",
     "keep quiet", "arrange", "deliver", "behind the", "at the gate",
-    "ಇಂದು ರಾತ್ರಿ", "ನಾಳೆ", "ನಾನು ಮಾಡುತ್ತೇನೆ", "ಯಾರಿಗೂ ಹೇಳಬೇಡ",
-    "आज रात", "कल", "मैं करूँगा", "किसी को मत बताना",
+    "ಇಂದು ರಾತ್ರಿ", "ನಾಳೆ", "ನಾನು ಮಾಡುತ್ತೇನೆ", "ಯಾರಿಗೂ ಹೇಳಬೇಡ", "ಈಗಲೇ", "ರೆಡಿ ಇರು", "ಸಿದ್ಧ ಇರು",
+    "நாளைக்கு", "நாளை", "இப்பவே", "ரெடியா இரு", "ready-ஆ",
+    "आज रात", "कल", "मैं करूँगा", "किसी को मत बताना", "अभी", "तैयार रहो",
     "naale", "yaarigu helbeda", "aaj raat", "kisi ko mat batana",
 ]
 
@@ -80,6 +85,7 @@ class ClassificationOutput:
     should_create_incident: bool = False
     model_name: str = "contextual-rules-v1"
     config_version: int = 1
+    evidence_strength: str = "RULE_BASED_SCORE"  # RULE_BASED_SCORE | AUXILIARY_ML_SCORE | SUPPRESSED_BY_CONTEXT | NO_INDICATOR
 
 
 class BaseContextualClassifier(ABC):
@@ -102,6 +108,121 @@ def _has_marker(haystack: str, markers: List[str]) -> Optional[str]:
         if m.lower() in lowered:
             return m
     return None
+
+
+# Word-order-independent multilingual concept pairs for code-mixed speech
+# (e.g., "jail-ಇಂದ jump", "car-ಇಂದ horn", "நான் horn அடிச்சிட்ட அப்புறமா நீ jump அடி").
+# Each tuple: (category_code, weight, group_a_terms, group_b_terms)
+# Both a term from group_a AND a term from group_b must match (order-independent).
+# Still gated by HYPOTHETICAL / REPORTED_SPEECH suppression!
+CODE_MIX_COOCCURRENCE_RULES: List[tuple[str, float, List[str], List[str]]] = [
+    (
+        "ESCAPE",
+        0.84,
+        [
+            "jail", "prison", "wall", "fence", "lock", "bar", "bars", "cell",
+            "ಜೈಲ್", "ಜೈಲು", "ಗೋಡೆ", "ಬೀಗ", "ಸರಳು", "ಹೊರಗಡೆ",
+            "ஜெயில்", "சுவர்", "பூட்டு", "வெளியே",
+            "जेल", "दीवार", "ताला", "बाहर",
+        ],
+        [
+            "jump", "climb", "escape", "break", "slip", "sneak", "cut", "flee",
+            "ಜಂಪ್", "ಹಾರ", "ಹಾರಿ", "ತಪ್ಪಿಸ", "ಪಾರಾಗ", "ಓಡಿ", "ಮುರಿ",
+            "குதி", "தப்பி", "பாய்", "உடை", "ஓடி",
+            "जंप", "फांद", "भाग", "फरार", "एस्केप", "तोड़",
+        ],
+    ),
+    (
+        "COORDINATED_ACTIVITY",
+        0.74,
+        [
+            "horn", "signal", "flash", "whistle",
+            "ಹಾರ್ನ್", "ಸಿಗ್ನಲ್", "ಸನ್ನೆ",
+            "ஹார்ன்", "சிக்னல்",
+            "हॉर्न", "इशारा", "सिग्नल",
+        ],
+        [
+            "car", "bike", "van", "gate", "jump", "wall", "jail", "outside", "ready", "escape", "leave", "run",
+            "ಕಾರು", "ಬೈಕ್", "ಗೇಟ್", "ಜಂಪ್", "ಜೈಲ್", "ಹೊರಗೆ", "ಹೊರಗಡೆ", "ರೆಡಿ", "ಹೋಗ್ಬಿಡೋಣ", "ಬಂದುಬಿಡು",
+            "கார்", "பைக்", "கேட்", "வெளியே", "போயிடலாம்",
+            "गाड़ी", "गेट", "बाहर", "तैयार", "भाग",
+        ],
+    ),
+    (
+        "COORDINATED_ACTIVITY",
+        0.72,
+        [
+            "car", "bike", "van", "vehicle",
+            "ಕಾರು", "ಬೈಕ್", "ವಾಹನ",
+            "கார்", "பைக்",
+            "गाड़ी", "बाइक",
+        ],
+        [
+            "gate", "outside", "wait", "ready", "horn", "tools", "shift", "pick up", "escape", "jail",
+            "ಗೇಟ್", "ಹೊರಗೆ", "ಹೊರಗಡೆ", "ಕಾಯ", "ರೆಡಿ", "ಶಿಫ್ಟ್", "ಜೈಲ್", "ಬಂದುಬಿಡು",
+            "கேட்", "வெளியே", "ரெடி", "காத்திரு",
+            "गेट", "बाहर", "इंतजार", "शिफ्ट", "जेल",
+        ],
+    ),
+    (
+        "PROHIBITED_ACTIVITY",
+        0.76,
+        [
+            "phone", "mobile", "sim", "charger", "packet", "drugs", "ganja", "weed", "contraband", "blade", "tools",
+            "ಫೋನ್", "ಮೊಬೈಲ್", "ಸಿಮ್", "ಪ್ಯಾಕೆಟ್", "ಗಾಂಜಾ", "ಡ್ರಗ್ಸ್", "ಸಾಮಾನು",
+            "போன்", "மொபைல்", "சிம்", "கஞ்சா", "டூல்ஸ்",
+            "फोन", "मोबाइल", "सिम", "पैकेट", "गांजा", "ड्रग्स",
+        ],
+        [
+            "hide", "smuggle", "inside", "sneak", "pass", "throw", "keep hidden", "secretly", "conceal",
+            "ಒಳಗೆ", "ಬಚ್ಚಿ", "ಕಳ್ಳಸಾಗಣೆ", "ಹೈಡ್", "ತಗೊಂಡು ಬಂದು",
+            "உள்ளே", "ஒளி", "மறைத்து", "கொண்டு வா",
+            "अंदर", "छुपा", "तस्करी", "पहुंचा",
+        ],
+    ),
+    (
+        "VIOLENCE",
+        0.82,
+        [
+            "knife", "blade", "weapon", "weapons", "gun", "pistol", "bomb", "rod", "machete",
+            "ಚಾಕು", "ಕತ್ತಿ", "ಆಯುಧ", "ಬಂದೂಕು", "ಬಾಂಬ್", "ರಾಡ್", "ನೈಫ್", "ವೆಪನ್",
+            "கத்தி", "துப்பாக்கி", "ஆயுதம்", "வெடிகுண்டு",
+            "चाकू", "हथियार", "बंदूक", "पिस्तौल", "बम",
+        ],
+        [
+            "bring", "ready", "hide", "inside", "attack", "stab", "hit", "kill", "shoot", "fight",
+            "ತಗೊಂಡು", "ತಾ", "ರೆಡಿ", "ಒಳಗೆ", "ಹೊಡೆ", "ದಾಳಿ", "ಹಲ್ಲೆ", "ಕೊಲ್ಲು",
+            "கொண்டு", "ரெடி", "உள்ளே", "அடி", "வெட்டு", "தாக்கு",
+            "लाओ", "तैयार", "अंदर", "मार", "हमला",
+        ],
+    ),
+    (
+        "BRIBERY",
+        0.78,
+        [
+            "guard", "officer", "warden", "constable", "police", "staff",
+            "ಗಾರ್ಡ್", "ಅಧಿಕಾರಿ", "ಕಾವಲುಗಾರ", "ಪೊಲೀಸ್",
+            "கார்டு", "ஆபீசர்", "காவலர்", "போலீஸ்",
+            "गार्ड", "अधिकारी", "अफसर", "पुलिस",
+        ],
+        [
+            "bribe", "pay", "cash", "money", "settle", "under table", "manage",
+            "ಲಂಚ", "ಹಣ", "ದುಡ್ಡು", "ಸೆಟ್ಟಿಂಗ್", "ಕೊಟ್ಟು",
+            "லஞ்சம்", "பணம்", "கொடுத்து",
+            "रिश्वत", "घूस", "पैसा", "पैसे", "सेटिंग",
+        ],
+    ),
+]
+
+
+def _term_matches(text_lower: str, term: str) -> bool:
+    t = term.strip().lower()
+    if not t:
+        return False
+    if t.isascii() and " " not in t:
+        # Word boundary prevents matching inside unrelated words while matching hyphenated code-mix like "jail-ಇಂದ"
+        return re.search(rf"\b{re.escape(t)}\b", text_lower) is not None
+    return t in text_lower
 
 
 def _phrase_matches(text_lower: str, phrase: str) -> bool:
@@ -162,6 +283,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 scores[rule.category_code] = scores.get(rule.category_code, 0.0) + float(rule.weight)
                 matched_by_cat.setdefault(rule.category_code, []).append(rule.phrase)
 
+<<<<<<< HEAD
         if neighbor_context and (current_has_signal or direct_marker):
             for rule in rules:
                 if rule.category_code not in categories or rule.rule_type == "EXCLUSION":
@@ -172,6 +294,30 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                     matched_by_cat.setdefault(rule.category_code, []).append(rule.phrase)
 
         # Remove routine if no rule signals matched — check unusual/coded talk & ML baseline
+=======
+        # Code-mix / word-order-independent co-occurrence check (current segment + neighboring context anchor)
+        combined_lower = combined_text.lower()
+        for cat_code, weight, group_a, group_b in CODE_MIX_COOCCURRENCE_RULES:
+            if cat_code not in categories:
+                continue
+            hit_a_seg = next((t for t in group_a if _term_matches(text_lower, t)), None)
+            hit_b_seg = next((t for t in group_b if _term_matches(text_lower, t)), None)
+            # Require at least ONE anchor in the CURRENT segment to avoid flagging unrelated neighbor lines
+            if not hit_a_seg and not hit_b_seg:
+                continue
+            hit_a = hit_a_seg or next((t for t in group_a if _term_matches(combined_lower, t)), None)
+            hit_b = hit_b_seg or next((t for t in group_b if _term_matches(combined_lower, t)), None)
+            if hit_a and hit_b:
+                pair_sig = f"{hit_a} + {hit_b}"
+                existing = matched_by_cat.get(cat_code, [])
+                if pair_sig not in existing:
+                    same_seg = bool(hit_a_seg and hit_b_seg)
+                    eff_weight = weight if same_seg else round(weight * 0.65, 2)
+                    scores[cat_code] = scores.get(cat_code, 0.0) + eff_weight
+                    matched_by_cat.setdefault(cat_code, []).append(pair_sig)
+
+        # Remove routine if no rule signals matched — check approved ML offensive baseline on Kannada/code-mixed text only
+>>>>>>> upstream/main
         if not scores:
             unusual_hits = [m for m in UNUSUAL_TALK_MARKERS if m.lower() in combined_lower]
             if not hypothetical_marker and not reported_marker and (
@@ -224,6 +370,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                             should_create_incident=False,
                             model_name="dcm-kn-en-charword-v2+rules",
                             config_version=config_version,
+                            evidence_strength="AUXILIARY_ML_SCORE",
                         )
 
             return ClassificationOutput(
@@ -231,13 +378,14 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 category_name=categories["ROUTINE"].name if "ROUTINE" in categories else "Routine Communication",
                 priority="INFO",
                 context_classification="ROUTINE_CONTEXT",
-                confidence=0.88,
+                confidence=None,
                 explanation="No configured threat, abuse, distress, or prohibited-activity indicators detected in segment.",
                 matched_signals=[],
                 should_alert=False,
                 should_create_incident=False,
                 model_name=self.MODEL_NAME,
                 config_version=config_version,
+                evidence_strength="NO_INDICATOR",
             )
 
         # Pick strongest category
@@ -253,6 +401,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             priority = "LOW"
             should_alert = False
             should_incident = False
+            ev_strength = "SUPPRESSED_BY_CONTEXT"
             explanation = (
                 f"Candidate indicator(s) for '{cat.name}' detected ({', '.join(matched[:3])}), "
                 f"but contextual cue '{hypothetical_marker}' suggests hypothetical, negated, or fictional speech. "
@@ -264,10 +413,11 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             priority = "LOW" if cat.default_priority in ("LOW", "MEDIUM") else "MEDIUM"
             should_alert = best_code == "EMERGENCY_DISTRESS"
             should_incident = False
+            ev_strength = "SUPPRESSED_BY_CONTEXT"
             explanation = (
-                f"Phrase(s) associated with '{cat.name}' ({', '.join(matched[:3])}) appear in reported speech "
-                f"(context cue: '{reported_marker}'). Lowered priority — verify whether the speaker is reporting "
-                "a third-party threat rather than issuing one."
+                f"Phrase(s) associated with '{cat.name}' ({', '.join(matched[:3])}) appear in reported speech or news context "
+                f"(context cue: '{reported_marker}'). Lowered priority — verify whether the speaker is quoting/reporting "
+                "rather than issuing a direct statement."
             )
         else:
             context_cls = "DIRECT_INDICATOR"
@@ -289,6 +439,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 and cat.auto_incident_enabled
                 and PRIORITY_RANK.get(priority, 0) >= PRIORITY_RANK["MEDIUM"]
             )
+<<<<<<< HEAD
             action_note = f" + cue '{direct_marker}'" if direct_marker else ""
             if should_alert:
                 explanation = (
@@ -300,6 +451,16 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                     f"Keyword highlight only ({', '.join(matched[:3])}); "
                     "no threat or plan context — no alert raised."
                 )
+=======
+            ev_strength = "RULE_BASED_SCORE"
+            action_note = f" Actionability cue detected ('{direct_marker}')." if direct_marker else ""
+            explanation = (
+                f"Preliminary rule-based indicator for '{cat.name}' based on signal(s): {', '.join(matched[:4])}."
+                f"{action_note} Score is a rule-based indicator strength (not a calibrated probability). "
+                "No mitigating hypothetical or reported-speech markers found in surrounding context. "
+                "Requires human officer verification."
+            )
+>>>>>>> upstream/main
 
         return ClassificationOutput(
             category_code=best_code,
@@ -313,6 +474,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             should_create_incident=should_incident,
             model_name=self.MODEL_NAME,
             config_version=config_version,
+            evidence_strength=ev_strength,
         )
 
 

@@ -15,17 +15,26 @@ backend/.pytest_cache/
 .pytest_cache/
 
 # Local Database & Evidence Vault (NEVER commit sensitive recordings)
-data/
+/data/
 backend/data/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
+*.webm
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
 
 # Node / Next.js
 node_modules/
 frontend/node_modules/
 frontend/.next/
 frontend/out/
+*.tsbuildinfo
 *.log
 npm-debug.log*
 
@@ -35,8 +44,11 @@ Thumbs.db
 .vscode/
 .idea/
 
-# ML Datasets, Checkpoints, Experiments & Virtual Envs (NEVER commit large or private data)
+# ML Datasets, Checkpoints, Wheel Caches, Experiments & Virtual Envs (NEVER commit large or private data)
 .venv-ml/
+ml/.venv-ml/
+.wheel_cache/
+ml/.wheel_cache/
 ml/data/raw/
 ml/data/processed/
 ml/data/annotations/
@@ -45,11 +57,26 @@ ml/data/splits/
 ml/data/exports/
 ml/experiments/
 ml/checkpoints/
-ml/reports/
+*.whl
+*.zip
+*.tar.gz
 *.pt
 *.pth
+*.bin
+*.pkl
+*.pickle
+*.npz
 *.safetensors
 *.onnx
 *.joblib
+
+# Allow lightweight ML metadata/templates/taxonomy/reports (NOT weights or raw datasets)
+!ml/data/
+ml/data/*
+!ml/data/templates/
+!ml/data/taxonomy/
+!ml/reports/
+!ml/reports/*.md
+!ml/reports/*.json
 
 

@@ -1,0 +1,269 @@
+{
+  "experiment_id": "exp-dcm-kn-en-charword-v2",
+  "selected_candidate": "charword_linsvc_c05",
+  "train_dupes_removed": 376,
+  "candidate_val_results": {
+    "charword_logreg_c2": {
+      "train_seconds": 3.76,
+      "val_accuracy": 0.7001,
+      "val_f1_macro": 0.4479,
+      "val_precision_macro": 0.4523,
+      "val_recall_macro": 0.4537
+    },
+    "charword_linsvc_c05": {
+      "train_seconds": 1.17,
+      "val_accuracy": 0.7169,
+      "val_f1_macro": 0.4519,
+      "val_precision_macro": 0.4766,
+      "val_recall_macro": 0.4437
+    }
+  },
+  "val_metrics": {
+    "sample_count": 777,
+    "labels": [
+      "Not_offensive",
+      "Offensive_Targeted_Insult_Group",
+      "Offensive_Targeted_Insult_Individual",
+      "Offensive_Targeted_Insult_Other",
+      "Offensive_Untargetede",
+      "not-Kannada"
+    ],
+    "accuracy": 0.7169,
+    "precision_macro": 0.4766,
+    "recall_macro": 0.4437,
+    "f1_macro": 0.4519,
+    "per_class": {
+      "Not_offensive": {
+        "precision": 0.8066037735849056,
+        "recall": 0.8028169014084507,
+        "f1-score": 0.8047058823529412,
+        "support": 426.0
+      },
+      "Offensive_Targeted_Insult_Group": {
+        "precision": 0.36666666666666664,
+        "recall": 0.24444444444444444,
+        "f1-score": 0.29333333333333333,
+        "support": 45.0
+      },
+      "Offensive_Targeted_Insult_Individual": {
+        "precision": 0.6,
+        "recall": 0.5454545454545454,
+        "f1-score": 0.5714285714285714,
+        "support": 66.0
+      },
+      "Offensive_Targeted_Insult_Other": {
+        "precision": 0.2222222222222222,
+        "recall": 0.125,
+        "f1-score": 0.16,
+        "support": 16.0
+      },
+      "Offensive_Untargetede": {
+        "precision": 0.17647058823529413,
+        "recall": 0.09090909090909091,
+        "f1-score": 0.12,
+        "support": 33.0
+      },
+      "not-Kannada": {
+        "precision": 0.6877637130801688,
+        "recall": 0.8534031413612565,
+        "f1-score": 0.7616822429906542,
+        "support": 191.0
+      },
+      "accuracy": 0.7168597168597168,
+      "macro avg": {
+        "precision": 0.4766211606315429,
+        "recall": 0.4436713539296313,
+        "f1-score": 0.4518583383509167,
+        "support": 777.0
+      },
+      "weighted avg": {
+        "precision": 0.6955664886908651,
+        "recall": 0.7168597168597168,
+        "f1-score": 0.7023427284528361,
+        "support": 777.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        342,
+        8,
+        12,
+        3,
+        4,
+        57
+      ],
+      [
+        16,
+        11,
+        6,
+        2,
+        5,
+        5
+      ],
+      [
+        18,
+        5,
+        36,
+        0,
+        2,
+        5
+      ],
+      [
+        8,
+        2,
+        1,
+        2,
+        2,
+        1
+      ],
+      [
+        18,
+        3,
+        2,
+        1,
+        3,
+        6
+      ],
+      [
+        22,
+        1,
+        3,
+        1,
+        1,
+        163
+      ]
+    ]
+  },
+  "test_metrics": {
+    "sample_count": 778,
+    "labels": [
+      "Not_offensive",
+      "Offensive_Targeted_Insult_Group",
+      "Offensive_Targeted_Insult_Individual",
+      "Offensive_Targeted_Insult_Other",
+      "Offensive_Untargetede",
+      "not-Kannada"
+    ],
+    "accuracy": 0.7185,
+    "precision_macro": 0.5288,
+    "recall_macro": 0.4769,
+    "f1_macro": 0.4875,
+    "per_class": {
+      "Not_offensive": {
+        "precision": 0.8,
+        "recall": 0.7868852459016393,
+        "f1-score": 0.7933884297520661,
+        "support": 427.0
+      },
+      "Offensive_Targeted_Insult_Group": {
+        "precision": 0.41379310344827586,
+        "recall": 0.2727272727272727,
+        "f1-score": 0.3287671232876712,
+        "support": 44.0
+      },
+      "Offensive_Targeted_Insult_Individual": {
+        "precision": 0.6447368421052632,
+        "recall": 0.6533333333333333,
+        "f1-score": 0.6490066225165563,
+        "support": 75.0
+      },
+      "Offensive_Targeted_Insult_Other": {
+        "precision": 0.375,
+        "recall": 0.21428571428571427,
+        "f1-score": 0.2727272727272727,
+        "support": 14.0
+      },
+      "Offensive_Untargetede": {
+        "precision": 0.2727272727272727,
+        "recall": 0.09090909090909091,
+        "f1-score": 0.13636363636363635,
+        "support": 33.0
+      },
+      "not-Kannada": {
+        "precision": 0.6666666666666666,
+        "recall": 0.8432432432432433,
+        "f1-score": 0.7446300715990454,
+        "support": 185.0
+      },
+      "accuracy": 0.718508997429306,
+      "macro avg": {
+        "precision": 0.5288206474912464,
+        "recall": 0.4768973167333823,
+        "f1-score": 0.4874805260410413,
+        "support": 778.0
+      },
+      "weighted avg": {
+        "precision": 0.7014723560963396,
+        "recall": 0.718508997429306,
+        "f1-score": 0.704360995734623,
+        "support": 778.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        336,
+        9,
+        10,
+        2,
+        6,
+        64
+      ],
+      [
+        19,
+        12,
+        7,
+        0,
+        0,
+        6
+      ],
+      [
+        16,
+        3,
+        49,
+        2,
+        2,
+        3
+      ],
+      [
+        5,
+        3,
+        2,
+        3,
+        0,
+        1
+      ],
+      [
+        20,
+        2,
+        3,
+        1,
+        3,
+        4
+      ],
+      [
+        24,
+        0,
+        5,
+        0,
+        0,
+        156
+      ]
+    ]
+  },
+  "binary_offensive_kannada_only_test": {
+    "accuracy": 0.8297,
+    "precision_macro": 0.8085,
+    "recall_macro": 0.7455,
+    "f1_macro": 0.7668,
+    "sample_count": 593
+  },
+  "comparison_vs_v1": {
+    "v1_test_accuracy": 0.6208,
+    "v2_test_accuracy": 0.7185,
+    "delta_accuracy": 0.0977,
+    "v1_test_f1_macro": 0.4447,
+    "v2_test_f1_macro": 0.4875,
+    "delta_f1_macro": 0.0428
+  },
+  "domain_disclaimer": "Benchmark measured on DravidianCodeMix YouTube comments (offensive language). Does NOT represent prison threat-detection accuracy."
+}
