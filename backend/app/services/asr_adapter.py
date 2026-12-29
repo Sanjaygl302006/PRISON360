@@ -198,32 +198,32 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 )
             target_path = wav_path
 
-            # Whisper-small reliably decodes Kannada/Hindi speech via X->English translation
-            # rather than native-script transcription (which often collapses into repetition
-            # loops like "ನಾರೆ ನಾರೆ..." or drifts into Urdu/Devanagari script).
-            use_translate = language in ("kn", "hi")
-            task_mode = "translate" if use_translate else "transcribe"
+            # Native-language transcription ONLY (no automatic English translation).
+            # Kannada/Hindi keep source-language decoding directly via task="transcribe".
+            use_translate = False
+            task_mode = "transcribe"
+            is_indic = language in ("kn", "hi")
 
             kwargs = {
                 "beam_size": 5,
                 "temperature": 0.0,
-                "repetition_penalty": 1.15 if use_translate else 1.25,
+                "repetition_penalty": 1.25,
                 "no_repeat_ngram_size": 3,
-                "vad_filter": False if use_translate else True,
+                "vad_filter": False if is_indic else True,
                 "condition_on_previous_text": False,
-                "no_speech_threshold": 0.65 if use_translate else 0.6,
-                "compression_ratio_threshold": 2.2 if use_translate else 2.0,
+                "no_speech_threshold": 0.65 if is_indic else 0.6,
+                "compression_ratio_threshold": 2.2 if is_indic else 2.0,
                 "task": task_mode,
             }
-            if not use_translate:
+            if not is_indic:
                 kwargs["vad_parameters"] = {"min_silence_duration_ms": 400}
             if language and language not in ("auto", "und"):
                 kwargs["language"] = language
 
             segments_iter, info = model.transcribe(str(target_path), **kwargs)
-            max_nsp = 0.65 if use_translate else 0.55
-            min_logprob = -1.35 if use_translate else -1.0
-            max_cr = 2.2 if use_translate else 2.1
+            max_nsp = 0.65 if is_indic else 0.55
+            min_logprob = -1.55 if is_indic else -1.0
+            max_cr = 2.2 if is_indic else 2.1
 
             segments: List[ASRSegment] = []
             for seg in segments_iter:
@@ -250,7 +250,7 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 if getattr(seg, "avg_logprob", None) is not None:
                     import math
                     conf = round(max(0.05, min(0.99, math.exp(seg.avg_logprob))), 2)
-                src_lang = language if use_translate else getattr(info, "language", language or "und")
+                src_lang = language if (language and language not in ("auto", "und")) else getattr(info, "language", "und")
                 segments.append(
                     ASRSegment(
                         start_time_sec=round(float(seg.start), 2),
@@ -260,8 +260,8 @@ class FasterWhisperAdapter(BaseASRAdapter):
                         detected_language=src_lang,
                         speaker_label="Speaker 1",
                         speaker_uncertainty=True,
-                        text_mode="ENGLISH_TRANSLATION" if use_translate else "ORIGINAL",
-                        translated_text=txt if use_translate else None,
+                        text_mode="ORIGINAL",
+                        translated_text=None,
                     )
                 )
             # Assign lightweight anonymous speaker-turn heuristic (always speaker_uncertainty=True)
@@ -269,16 +269,8 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 from app.services.diarization_adapter import get_diarization_adapter
                 get_diarization_adapter().assign_turns(wav_path, segments)
 
-            engine_label = (
-                f"faster-whisper ({self.model_size}, {language}->en)"
-                if use_translate
-                else f"faster-whisper ({self.model_size})"
-            )
-            mode_note = (
-                f" Translated from spoken '{language}' to English for reliable script & threat detection."
-                if use_translate
-                else f" Primary detected language: {getattr(info, 'language', 'und')}."
-            )
+            engine_label = f"faster-whisper ({self.model_size})"
+            mode_note = f" Native transcription only (no translation). Source language: {language or getattr(info, 'language', 'und')}."
             long_note = " Warning: long recording (>30 min) processed synchronously." if decoded_dur > 1800 else ""
             return ASRResult(
                 status="COMPLETED",

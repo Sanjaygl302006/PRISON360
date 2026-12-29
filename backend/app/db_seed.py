@@ -88,6 +88,15 @@ ROLE_DEFINITIONS = [
             "recordings:view", "recordings:upload", "live:monitor",
             "alerts:view", "alerts:manage", "incidents:view", "incidents:manage",
             "evidence:view", "reports:view", "audit:view",
+            "annotations:view", "annotations:annotate", "annotations:adjudicate",
+        ],
+    },
+    {
+        "code": "ANNOTATOR",
+        "name": "Dataset Annotator",
+        "description": "Blind Pass 1 / Pass 2 contextual conversation annotation only. Cannot adjudicate or import raw datasets.",
+        "permissions": [
+            "dashboard:view", "annotations:view", "annotations:annotate",
         ],
     },
     {
@@ -107,6 +116,7 @@ ROLE_DEFINITIONS = [
         "permissions": [
             "dashboard:view", "prisons:view", "prisoners:view", "recordings:view",
             "alerts:view", "incidents:view", "reports:view", "audit:view",
+            "annotations:view",
         ],
     },
 ]
@@ -258,6 +268,12 @@ def seed_database(db: Session) -> None:
             )
             db.add(role)
             db.flush()
+        else:
+            existing_perms = list(role.permissions or [])
+            if "*" not in existing_perms:
+                missing = [p for p in item["permissions"] if p not in existing_perms]
+                if missing:
+                    role.permissions = existing_perms + missing
         role_map[item["code"]] = role
 
     # 2. Optional env-provided bootstrap admin ONLY (zero hardcoded credentials)

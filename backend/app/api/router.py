@@ -234,8 +234,9 @@ def intelligence_status(current_user: User = Depends(get_current_user)):
     off_ready = off_ml.is_available()
     asr_info = get_asr_adapter().status_info()
     asr_info["multilingual_strategy"] = (
-        "en/auto: native transcription | kn/hi: X->en speech translation "
-        "(preserves source language tag separately; avoids Whisper-small native Kannada script loops)"
+        "Native-language transcription ONLY (task='transcribe', translation disabled). "
+        "Note: faster-whisper (small) has weak native Kannada script accuracy; "
+        "use a Kannada-specialized ASR model (e.g., IndicWhisper / IndicConformer) for accurate Kannada script."
     )
     return {
         "asr": asr_info,
