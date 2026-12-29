@@ -422,10 +422,12 @@ export default function LiveMonitoringPage() {
           </div>
           <div className="p-4 space-y-4 flex-1">
             <div>
-              <label className="block text-[11px] uppercase tracking-wider text-ink-tertiary mb-1.5">
+              <label htmlFor="live-speech-lang" className="block text-[11px] uppercase tracking-wider text-ink-tertiary mb-1.5">
                 Language Hint
               </label>
               <select
+                id="live-speech-lang"
+                name="speechLang"
                 value={speechLang}
                 onChange={(e) => setSpeechLang(e.target.value)}
                 disabled={isRunning}
@@ -434,15 +436,18 @@ export default function LiveMonitoringPage() {
                 <option value="en">English (Whisper-base)</option>
                 <option value="hi">Hindi (हिन्दी)</option>
                 <option value="kn">Kannada (ಕನ್ನಡ)</option>
+                <option value="ta">Tamil (தமிழ்)</option>
                 <option value="auto">Auto-detect</option>
               </select>
             </div>
 
             <div>
-              <label className="block text-[11px] uppercase tracking-wider text-ink-tertiary mb-1.5">
+              <label htmlFor="live-chunk-seconds" className="block text-[11px] uppercase tracking-wider text-ink-tertiary mb-1.5">
                 Context Window
               </label>
               <select
+                id="live-chunk-seconds"
+                name="chunkSeconds"
                 value={chunkSeconds}
                 onChange={(e) => setChunkSeconds(Number(e.target.value))}
                 disabled={isRunning}
@@ -474,8 +479,10 @@ export default function LiveMonitoringPage() {
               </div>
             )}
 
-            <label className="flex items-start gap-2 pt-3 border-t border-canvas-border text-[12px] text-ink-secondary cursor-pointer">
+            <label htmlFor="live-consent-confirmed" className="flex items-start gap-2 pt-3 border-t border-canvas-border text-[12px] text-ink-secondary cursor-pointer">
               <input
+                id="live-consent-confirmed"
+                name="consentConfirmed"
                 type="checkbox"
                 checked={consentConfirmed}
                 onChange={(e) => setConsentConfirmed(e.target.checked)}
@@ -510,6 +517,9 @@ export default function LiveMonitoringPage() {
           {session && (
             <form onSubmit={submitLiveSegment} className="p-3 border-b border-canvas-border bg-canvas-subtle/60 flex gap-2">
               <input
+                id="live-segment-input"
+                name="segmentInput"
+                aria-label="Spoken line to analyse"
                 value={segmentInput}
                 onChange={(e) => setSegmentInput(e.target.value)}
                 placeholder="Or type a spoken line to analyse immediately…"
@@ -522,30 +532,90 @@ export default function LiveMonitoringPage() {
           )}
 
           <div className="flex-1 divide-y divide-canvas-border min-h-[280px] max-h-[520px] overflow-y-auto">
-            {segments.length === 0 ? (
-              <EmptyState
-                icon={ShieldCheck}
-                title={isRunning ? `Listening — ${chunkSeconds}s context window` : "No live transcript active"}
-                description={`Speak naturally — audio transcribes every ${chunkSeconds}s locally via Whisper-base so full multi-sentence context is preserved.`}
-              />
-            ) : (
-              segments.map(({ seg, det }) => (
-                <div key={seg.id} className={`p-4 ${seg.is_flagged ? "bg-critical-soft/50 border-l-2 border-l-critical" : ""}`}>
-                  <div className="flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-ink-secondary">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono shrink-0">{formatDuration(seg.start_time_sec)}</span>
-                      <span className="font-medium text-ink shrink-0">{seg.speaker_label}</span>
-                      <span className="truncate">{seg.language_label}</span>
+            {(() => {
+              const suspectedSegments = segments.filter(
+                ({ seg, det }) => seg.is_flagged || (det.matched_signals && det.matched_signals.length > 0)
+              );
+              const suspectedPeople = Array.from(
+                suspectedSegments.reduce((acc, { seg, det }) => {
+                  const key = seg.speaker_label || "Speaker Unknown";
+                  const entry = acc.get(key) || { speaker: key, count: 0, keywords: new Set<string>() };
+                  entry.count += 1;
+                  (det.matched_signals || []).forEach((kw) => entry.keywords.add(kw));
+                  acc.set(key, entry);
+                  return acc;
+                }, new Map<string, { speaker: string; count: number; keywords: Set<string> }>())
+              ).map(([, v]) => ({ ...v, keywords: Array.from(v.keywords) }));
+
+              if (suspectedSegments.length === 0) {
+                return (
+                  <EmptyState
+                    icon={ShieldCheck}
+                    title={isRunning ? `Listening — ${chunkSeconds}s context window` : "No suspected speech detected"}
+                    description="Only flagged audio segments and matching keywords are shown here."
+                  />
+                );
+              }
+
+              return (
+                <div className="divide-y divide-canvas-border">
+                  {/* Suspected People */}
+                  <div className="p-4 bg-canvas-subtle/50">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-ink-secondary mb-2">
+                      Suspected People ({suspectedPeople.length})
                     </div>
-                    <ContextBadge context={det.context_classification} />
+                    <div className="flex flex-wrap gap-2">
+                      {suspectedPeople.map((p) => (
+                        <div key={p.speaker} className="px-2.5 py-1.5 bg-white border border-canvas-border rounded-sm text-[11.5px]">
+                          <span className="font-semibold text-ink">{p.speaker}</span>
+                          <span className="text-ink-tertiary ml-1.5">({p.count} flagged)</span>
+                          {p.keywords.length > 0 && (
+                            <span className="ml-2 text-critical font-medium">{p.keywords.join(", ")}</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <p className="mt-1.5 text-[13.5px] text-ink">{seg.text}</p>
-                  {det.category_code !== "ROUTINE" && (
-                    <p className="mt-1 text-[11.5px] text-ink-secondary">{det.explanation}</p>
-                  )}
+
+                  {/* Suspected Audio */}
+                  <div className="px-4 py-2 bg-canvas-subtle/30 text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
+                    Suspected Audio ({suspectedSegments.length})
+                  </div>
+                  {suspectedSegments.map(({ seg, det }) => (
+                    <div key={seg.id} className="p-4 bg-critical-soft/50 border-l-2 border-l-critical">
+                      <div className="flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-ink-secondary">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono shrink-0">{formatDuration(seg.start_time_sec)}</span>
+                          <span className="font-medium text-ink shrink-0">{seg.speaker_label}</span>
+                          <span className="truncate">{seg.language_label}</span>
+                        </div>
+                        <ContextBadge context={det.context_classification} />
+                      </div>
+                      <p className="mt-1.5 text-[13.5px] text-ink">{seg.text}</p>
+                      {det.matched_signals && det.matched_signals.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          {det.matched_signals.map((kw) => (
+                            <span
+                              key={kw}
+                              className={`px-2 py-0.5 text-[11px] font-medium rounded-sm border ${
+                                seg.is_flagged
+                                  ? "bg-white border-critical/40 text-critical"
+                                  : "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]"
+                              }`}
+                            >
+                              {kw}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {det.explanation && (
+                        <p className="mt-1.5 text-[11.5px] text-ink-secondary">{det.explanation}</p>
+                      )}
+                    </div>
+                  ))}
                 </div>
-              ))
-            )}
+              );
+            })()}
           </div>
         </section>
 

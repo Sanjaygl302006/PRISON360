@@ -44,6 +44,9 @@ export default function AuditLogsPage() {
         <div className="relative flex-1 min-w-[200px]">
           <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-ink-tertiary" />
           <input
+            id="audit-action-filter"
+            name="actionFilter"
+            aria-label="Filter by action"
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
             placeholder="Filter by action (e.g. LOGIN, PRISONER, ALERT)…"
@@ -51,12 +54,18 @@ export default function AuditLogsPage() {
           />
         </div>
         <input
+          id="audit-actor-filter"
+          name="actorFilter"
+          aria-label="Filter by user or role"
           value={actorFilter}
           onChange={(e) => setActorFilter(e.target.value)}
           placeholder="Filter by user or role…"
           className="px-3 py-2 bg-canvas-surface border border-canvas-border rounded-sm text-[13px] w-52"
         />
         <select
+          id="audit-resource-filter"
+          name="resourceFilter"
+          aria-label="Filter by resource"
           value={resourceFilter}
           onChange={(e) => setResourceFilter(e.target.value)}
           className="px-3 py-2 bg-canvas-surface border border-canvas-border rounded-sm text-[13px]"

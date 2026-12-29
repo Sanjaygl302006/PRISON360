@@ -2,8 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ShieldAlert } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { Download, ShieldAlert } from "lucide-react";
+import { API_BASE, apiFetch, getStoredToken } from "@/lib/api";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import type { IncidentItem } from "@/types";
@@ -13,6 +13,7 @@ export default function IncidentsPage() {
   const [selected, setSelected] = useState<IncidentItem | null>(null);
   const [remarks, setRemarks] = useState("");
   const [saving, setSaving] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   useEffect(() => {
     apiFetch<IncidentItem[]>("/incidents").then((list) => {
@@ -36,6 +37,26 @@ export default function IncidentsPage() {
       setIncidents((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function downloadPdf(inc: IncidentItem) {
+    setDownloadingPdf(true);
+    try {
+      const token = getStoredToken() || "";
+      const res = await fetch(`${API_BASE}/incidents/${inc.id}/report.pdf`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed to generate PDF report.");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${inc.reference_code}_report.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setDownloadingPdf(false);
     }
   }
 
@@ -99,11 +120,22 @@ export default function IncidentsPage() {
                     Audio window: {formatDuration(selected.start_time_sec)}–{formatDuration(selected.end_time_sec)} · Registered {formatDateTime(selected.created_at)}
                   </div>
                 </div>
-                {selected.recording_id && (
-                  <Link href={`/recordings?id=${selected.recording_id}`} className="px-3 py-1.5 text-[12px] font-medium bg-canvas border border-canvas-border hover:border-obsidian rounded-sm">
-                    Inspect Source Audio
-                  </Link>
-                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={downloadingPdf}
+                    onClick={() => downloadPdf(selected)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] font-medium bg-[#064E32] hover:bg-[#138A50] text-white rounded-sm disabled:opacity-40"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {downloadingPdf ? "Generating PDF…" : "Download PDF"}
+                  </button>
+                  {selected.recording_id && (
+                    <Link href={`/recordings?id=${selected.recording_id}`} className="px-3 py-1.5 text-[12px] font-medium bg-canvas border border-canvas-border hover:border-obsidian rounded-sm">
+                      Inspect Source Audio
+                    </Link>
+                  )}
+                </div>
               </div>
 
               <blockquote className="p-3.5 bg-canvas border-l-2 border-amberx text-[13.5px] text-ink">
@@ -115,10 +147,12 @@ export default function IncidentsPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] uppercase tracking-wider font-semibold text-ink-secondary mb-1.5">
+                <label htmlFor="incident-remarks" className="block text-[11px] uppercase tracking-wider font-semibold text-ink-secondary mb-1.5">
                   Investigation Remarks
                 </label>
                 <textarea
+                  id="incident-remarks"
+                  name="remarks"
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
                   rows={3}

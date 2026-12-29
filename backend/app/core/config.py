@@ -17,6 +17,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
+        protected_namespaces=("settings_",),
     )
 
     app_name: str = "PRISON360"
@@ -45,11 +46,16 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-    # AI / Speech Recognition
+    # AI / Speech Recognition (Offline Multilingual Voice AI)
     asr_provider: str = "auto"  # auto | faster_whisper | unavailable
-    whisper_model_size: str = "base"
+    whisper_model_size: str = "small"
+    whisper_asr_model: Optional[str] = None  # e.g. large-v3-turbo (overrides whisper_model_size)
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
+    model_dir: Optional[str] = None
+    vad_threshold: float = 0.5
+    denoise_enabled: bool = False
+    lid_confidence_floor: float = 0.55
 
     # Contextual Classifier
     classifier_provider: str = "contextual_rules"

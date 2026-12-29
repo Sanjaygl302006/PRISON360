@@ -56,13 +56,16 @@ export default function TranscriptsPage() {
         <div className="relative flex-1 min-w-[200px]">
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-ink-tertiary" />
           <input
+            id="transcripts-search"
+            name="q"
+            aria-label="Search transcripts"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search across Kannada, English, and Hindi transcripts…"
             className="w-full pl-9 pr-3 py-2 bg-canvas border border-canvas-border rounded-sm text-sm focus:outline-none focus:border-obsidian"
           />
         </div>
-        <select value={language} onChange={(e) => setLanguage(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
+        <select id="transcripts-language" name="language" aria-label="Filter by language" value={language} onChange={(e) => setLanguage(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
           <option value="">All Languages</option>
           <option value="en">English</option>
           <option value="kn">Kannada</option>
@@ -70,7 +73,7 @@ export default function TranscriptsPage() {
           <option value="kn-en">Mixed Kannada–English</option>
           <option value="hi-en">Mixed Hindi–English</option>
         </select>
-        <select value={category} onChange={(e) => setCategory(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
+        <select id="transcripts-category" name="category" aria-label="Filter by category" value={category} onChange={(e) => setCategory(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
           <option value="">All Categories</option>
           <option value="THREAT">Threatening</option>
           <option value="VIOLENCE">Violence</option>
@@ -80,8 +83,8 @@ export default function TranscriptsPage() {
           <option value="PROHIBITED_ACTIVITY">Prohibited Activity</option>
           <option value="ABUSE">Abusive</option>
         </select>
-        <label className="inline-flex items-center gap-1.5 text-[13px] text-ink-secondary cursor-pointer">
-          <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} />
+        <label htmlFor="transcripts-flagged-only" className="inline-flex items-center gap-1.5 text-[13px] text-ink-secondary cursor-pointer">
+          <input id="transcripts-flagged-only" name="flaggedOnly" type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} />
           Flagged only
         </label>
       </div>

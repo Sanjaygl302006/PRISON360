@@ -5,10 +5,11 @@ from __future__ import annotations
 import csv
 import io
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import (
     APIRouter,
@@ -23,8 +24,8 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
-from fastapi.responses import FileResponse, StreamingResponse
-from sqlalchemy import func, or_
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -33,11 +34,12 @@ from app.core.security import (
     create_access_token,
     decode_access_token,
     get_current_user,
+    get_user_permissions,
     hash_password,
     require_permissions,
     verify_password,
 )
-from app.core.storage import ALLOWED_AUDIO_EXTENSIONS, get_storage_backend
+from app.core.storage import ALLOWED_AUDIO_EXTENSIONS, get_storage_backend, validate_audio_signature
 from app.models.entities import (
     Alert,
     AudioSource,
@@ -82,6 +84,7 @@ from app.schemas.api import (
     SystemSettingUpdate,
     TokenResponse,
     TranscriptSegmentOut,
+    TranslateRequest,
     UserCreateRequest,
     UserSummary,
     UserUpdateRequest,
@@ -97,6 +100,67 @@ from app.services.pipeline import analyze_and_persist_segment
 api_router = APIRouter()
 ws_router = APIRouter()
 _setup_lock = threading.Lock()
+_login_failures: Dict[str, List[float]] = {}
+_login_lock = threading.Lock()
+LOGIN_MAX_FAILURES = 10
+LOGIN_WINDOW_SEC = 300.0
+
+
+def _assert_prison_scope(user: User, prison_id: Optional[str]) -> None:
+    """Enforce prison-level isolation for non-global-admin officers."""
+    if "*" in get_user_permissions(user):
+        return
+    if user.prison_id and prison_id and user.prison_id != prison_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: resource belongs to another prison facility.",
+        )
+
+
+def _filter_prison_scope(query, model, user: User):
+    if "*" in get_user_permissions(user):
+        return query
+    if user.prison_id:
+        return query.filter(or_(model.prison_id == user.prison_id, model.prison_id.is_(None)))
+    return query
+
+
+def _assert_linked_prison_scope(
+    db: Session,
+    user: User,
+    recording_id: Optional[str],
+    live_session_id: Optional[str],
+) -> None:
+    if "*" in get_user_permissions(user) or not user.prison_id:
+        return
+    if recording_id:
+        rec = db.query(Recording).filter(Recording.id == recording_id).first()
+        if rec:
+            _assert_prison_scope(user, rec.prison_id)
+    if live_session_id:
+        sess = db.query(LiveSession).filter(LiveSession.id == live_session_id).first()
+        if sess:
+            _assert_prison_scope(user, sess.prison_id)
+
+
+def _check_login_rate_limit(key: str) -> None:
+    now = time.monotonic()
+    with _login_lock:
+        recent = [t for t in _login_failures.get(key, []) if now - t < LOGIN_WINDOW_SEC]
+        _login_failures[key] = recent
+        if len(recent) >= LOGIN_MAX_FAILURES:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts. Please wait before retrying.",
+            )
+
+
+def _record_login_failure(key: str) -> None:
+    now = time.monotonic()
+    with _login_lock:
+        recent = [t for t in _login_failures.get(key, []) if now - t < LOGIN_WINDOW_SEC]
+        recent.append(now)
+        _login_failures[key] = recent
 
 
 def _serialize_recording(rec: Recording, db: Session) -> RecordingOut:
@@ -143,6 +207,7 @@ def _user_name_map(db: Session) -> dict[str, str]:
 
 
 def _serialize_alert(alert: Alert, names: dict[str, str]) -> AlertOut:
+    det = getattr(alert, "detection", None)
     return AlertOut(
         id=alert.id,
         alert_code=alert.alert_code,
@@ -156,6 +221,8 @@ def _serialize_alert(alert: Alert, names: dict[str, str]) -> AlertOut:
         summary=alert.summary,
         excerpt=alert.excerpt,
         timestamp_sec=alert.timestamp_sec,
+        matched_signals=list(det.matched_signals or []) if det else [],
+        explanation=det.explanation if det else "",
         assigned_to_id=alert.assigned_to_id,
         assigned_to_name=names.get(alert.assigned_to_id) if alert.assigned_to_id else None,
         officer_remarks=alert.officer_remarks,
@@ -212,7 +279,7 @@ def health_check(db: Session = Depends(get_db)):
     asr = get_asr_adapter().status_info()
     db_ok = True
     try:
-        db.execute(func.now())
+        db.execute(text("SELECT 1"))
     except Exception:
         db_ok = False
     return {
@@ -222,6 +289,18 @@ def health_check(db: Session = Depends(get_db)):
         "classifier": {"provider": settings.classifier_provider, "model_name": "contextual-rules-v1"},
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@api_router.get("/ready", tags=["Health"])
+def readiness_check(db: Session = Depends(get_db)):
+    """Readiness probe verifying database connectivity and evidence storage accessibility."""
+    try:
+        db.execute(text("SELECT 1"))
+        storage = get_storage_backend()
+        _ = storage.exists("__ready_probe__")
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "not_ready"})
+    return {"status": "ready"}
 
 
 @api_router.get("/intelligence/status", tags=["AI Intelligence"])
@@ -308,14 +387,18 @@ def initial_admin_setup(payload: UserCreateRequest, request: Request, db: Sessio
 
 @api_router.post("/auth/login", response_model=TokenResponse, tags=["Auth"])
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    ip = request.client.host if request.client else "unknown"
+    rate_key = f"{ip}:{payload.email.lower().strip()}"
+    _check_login_rate_limit(rate_key)
     user = db.query(User).filter(User.email == payload.email.lower().strip()).first()
     if not user or not verify_password(payload.password, user.password_hash):
+        _record_login_failure(rate_key)
         record_audit_event(
             db,
             action="LOGIN_FAILED",
             resource_type="AUTH",
             details={"email": payload.email},
-            ip_address=request.client.host if request.client else None,
+            ip_address=ip,
         )
         db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
@@ -437,10 +520,12 @@ def list_recordings(
     search: Optional[str] = None,
     status_filter: Optional[str] = Query(default=None, alias="status"),
     flagged_only: bool = False,
-    current_user: User = Depends(get_current_user),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(require_permissions("recordings:view")),
     db: Session = Depends(get_db),
 ):
-    q = db.query(Recording)
+    q = _filter_prison_scope(db.query(Recording), Recording, current_user)
     if search and search.strip():
         like = f"%{search.strip()}%"
         matching_seg_rec_ids = (
@@ -470,7 +555,7 @@ def list_recordings(
         )
         q = q.filter(Recording.id.in_(flagged_rec_ids))
 
-    rows = q.order_by(Recording.created_at.desc()).all()
+    rows = q.order_by(Recording.created_at.desc()).offset(offset).limit(limit).all()
     return [_serialize_recording(r, db) for r in rows]
 
 
@@ -503,6 +588,8 @@ async def upload_recording(
         raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
     if len(data) > max_bytes:
         raise HTTPException(status_code=413, detail=f"File exceeds {settings.max_upload_size_mb} MB limit.")
+    if not validate_audio_signature(data, ext):
+        raise HTTPException(status_code=400, detail=f"File contents do not match declared audio format '{ext}'.")
 
     storage = get_storage_backend()
     storage_key, sha256_hex, size_bytes = storage.save_bytes(data, filename, prefix="recordings")
@@ -522,6 +609,7 @@ async def upload_recording(
         channels=channels,
         integrity_hash_sha256=sha256_hex,
         facility_zone=facility_zone.strip() or "Visitor Wing A",
+        prison_id=current_user.prison_id,
         participant_label=participant_label.strip() or "Unverified Participants",
         consent_status=consent_status,
         processing_status="PROCESSING",
@@ -612,12 +700,14 @@ async def upload_recording(
 def get_recording_detail(
     recording_id: str,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permissions("recordings:view")),
     db: Session = Depends(get_db),
 ):
     rec = db.query(Recording).filter(Recording.id == recording_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Recording not found.")
+    _assert_prison_scope(current_user, rec.prison_id)
+    _assert_prison_scope(current_user, rec.prison_id)
     base = _serialize_recording(rec, db)
     segments = (
         db.query(TranscriptSegment)
@@ -649,13 +739,15 @@ def get_recording_detail(
 def stream_recording_audio(
     recording_id: str,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permissions("recordings:view")),
     db: Session = Depends(get_db),
 ):
     """Protected audio streaming endpoint — requires auth and logs access."""
     rec = db.query(Recording).filter(Recording.id == recording_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Recording not found.")
+    _assert_prison_scope(current_user, rec.prison_id)
+    _assert_prison_scope(current_user, rec.prison_id)
     if not rec.storage_key:
         raise HTTPException(status_code=404, detail="No binary audio file attached to this simulated demo record.")
     storage = get_storage_backend()
@@ -686,6 +778,7 @@ async def reprocess_recording_asr(
     rec = db.query(Recording).filter(Recording.id == recording_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Recording not found.")
+    _assert_prison_scope(current_user, rec.prison_id)
     if not rec.storage_key:
         raise HTTPException(
             status_code=400,
@@ -762,6 +855,7 @@ def delete_recording(
     rec = db.query(Recording).filter(Recording.id == recording_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Recording not found.")
+    _assert_prison_scope(current_user, rec.prison_id)
     is_admin = "*" in (current_user.role.permissions or [])
     if not is_admin and rec.uploaded_by_id != current_user.id:
         raise HTTPException(status_code=403, detail="Only administrators or the uploading officer may delete this recording.")
@@ -793,12 +887,14 @@ def delete_recording(
 def verify_recording_integrity(
     recording_id: str,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permissions("recordings:view")),
     db: Session = Depends(get_db),
 ):
     rec = db.query(Recording).filter(Recording.id == recording_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Recording not found.")
+    _assert_prison_scope(current_user, rec.prison_id)
+    _assert_prison_scope(current_user, rec.prison_id)
     if not rec.storage_key:
         return {"verified": False, "reason": "Simulated demo record has no attached binary file.", "expected_sha256": rec.integrity_hash_sha256}
     verified = get_storage_backend().verify_integrity(rec.storage_key, rec.integrity_hash_sha256)
@@ -825,6 +921,7 @@ async def add_and_analyze_segment(
     rec = db.query(Recording).filter(Recording.id == recording_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Recording not found.")
+    _assert_prison_scope(current_user, rec.prison_id)
     idx = db.query(func.count(TranscriptSegment.id)).filter(TranscriptSegment.recording_id == rec.id).scalar() or 0
     seg, det, alert, inc = analyze_and_persist_segment(
         db=db,
@@ -869,6 +966,7 @@ def add_evidence_note(
     rec = db.query(Recording).filter(Recording.id == recording_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Recording not found.")
+    _assert_prison_scope(current_user, rec.prison_id)
     note = EvidenceNote(
         recording_id=rec.id,
         author_id=current_user.id,
@@ -996,16 +1094,51 @@ def evaluate_text_contextual(
 # ==============================================================================
 # ALERTS
 # ==============================================================================
+@api_router.post("/translate", tags=["Intelligence"])
+def translate_text(
+    payload: TranslateRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Translate transcript text into English, Kannada, Hindi, Tamil, or Telugu."""
+    import json as _json
+    import urllib.parse
+    import urllib.request
+
+    text = payload.text.strip()
+    target = payload.target_lang.strip().lower()
+    if not text:
+        return {"translated_text": "", "target_lang": target}
+
+    url = (
+        "https://translate.googleapis.com/translate_a/single"
+        f"?client=gtx&sl=auto&tl={urllib.parse.quote(target)}&dt=t&q={urllib.parse.quote(text)}"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = _json.loads(resp.read().decode("utf-8"))
+        translated = "".join(part[0] for part in (data[0] or []) if part and part[0])
+        return {"translated_text": translated or text, "target_lang": target}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Translation service unavailable: {exc}") from exc
+
+
 @api_router.get("/alerts", response_model=List[AlertOut], tags=["Alerts"])
 def list_alerts(
     status_filter: Optional[str] = Query(default=None, alias="status"),
     priority: Optional[str] = None,
     category: Optional[str] = None,
     search: Optional[str] = None,
-    current_user: User = Depends(get_current_user),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(require_permissions("alerts:view")),
     db: Session = Depends(get_db),
 ):
     q = db.query(Alert)
+    if "*" not in get_user_permissions(current_user) and current_user.prison_id:
+        rec_ids = db.query(Recording.id).filter(or_(Recording.prison_id == current_user.prison_id, Recording.prison_id.is_(None))).subquery()
+        sess_ids = db.query(LiveSession.id).filter(or_(LiveSession.prison_id == current_user.prison_id, LiveSession.prison_id.is_(None))).subquery()
+        q = q.filter(or_(Alert.recording_id.in_(rec_ids), Alert.live_session_id.in_(sess_ids), Alert.recording_id.is_(None)))
     if status_filter:
         q = q.filter(Alert.status == status_filter)
     if priority:
@@ -1016,7 +1149,11 @@ def list_alerts(
         like = f"%{search.strip()}%"
         q = q.filter(or_(Alert.alert_code.ilike(like), Alert.summary.ilike(like), Alert.excerpt.ilike(like)))
     names = _user_name_map(db)
-    return [_serialize_alert(a, names) for a in q.order_by(Alert.created_at.desc()).all()]
+    prio_rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "INFO": 4}
+    rows = q.order_by(Alert.created_at.desc()).all()
+    rows.sort(key=lambda a: prio_rank.get((a.priority or "").upper(), 9))
+    rows = rows[offset : offset + limit]
+    return [_serialize_alert(a, names) for a in rows]
 
 
 @api_router.patch("/alerts/{alert_id}", response_model=AlertOut, tags=["Alerts"])
@@ -1029,6 +1166,7 @@ async def update_alert(
     alert = db.query(Alert).filter(Alert.id == alert_id).first()
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found.")
+    _assert_linked_prison_scope(db, current_user, alert.recording_id, alert.live_session_id)
     history = list(alert.history or [])
     now = datetime.now(timezone.utc)
     if payload.status and payload.status != alert.status:
@@ -1074,27 +1212,37 @@ async def update_alert(
 def list_incidents(
     status_filter: Optional[str] = Query(default=None, alias="status"),
     priority: Optional[str] = None,
-    current_user: User = Depends(get_current_user),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(require_permissions("incidents:view")),
     db: Session = Depends(get_db),
 ):
     q = db.query(Incident)
+    if "*" not in get_user_permissions(current_user) and current_user.prison_id:
+        rec_ids = db.query(Recording.id).filter(or_(Recording.prison_id == current_user.prison_id, Recording.prison_id.is_(None))).subquery()
+        q = q.filter(or_(Incident.recording_id.in_(rec_ids), Incident.recording_id.is_(None)))
     if status_filter:
         q = q.filter(Incident.status == status_filter)
     if priority:
         q = q.filter(Incident.priority == priority)
     names = _user_name_map(db)
-    return [_serialize_incident(i, names) for i in q.order_by(Incident.created_at.desc()).all()]
+    return [_serialize_incident(i, names) for i in q.order_by(Incident.created_at.desc()).offset(offset).limit(limit).all()]
 
 
 @api_router.get("/incidents/{incident_id}", response_model=IncidentOut, tags=["Incidents"])
 def get_incident(
     incident_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permissions("incidents:view")),
     db: Session = Depends(get_db),
 ):
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found.")
+    _assert_linked_prison_scope(db, current_user, inc.recording_id, inc.live_session_id)
+    if inc.recording_id:
+        rec = db.query(Recording).filter(Recording.id == inc.recording_id).first()
+        if rec:
+            _assert_prison_scope(current_user, rec.prison_id)
     return _serialize_incident(inc, _user_name_map(db))
 
 
@@ -1108,6 +1256,7 @@ def update_incident(
     inc = db.query(Incident).filter(Incident.id == incident_id).first()
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found.")
+    _assert_linked_prison_scope(db, current_user, inc.recording_id, inc.live_session_id)
     history = list(inc.review_history or [])
     if payload.status and payload.status != inc.status:
         old = inc.status
@@ -1134,6 +1283,109 @@ def update_incident(
     db.commit()
     db.refresh(inc)
     return _serialize_incident(inc, _user_name_map(db))
+
+
+@api_router.get("/incidents/{incident_id}/report.pdf", tags=["Incidents"])
+def download_incident_pdf(
+    incident_id: str,
+    translation: Optional[str] = Query(default=None),
+    current_user: User = Depends(require_permissions("incidents:view")),
+    db: Session = Depends(get_db),
+):
+    """Generate and download a Unicode-shaped PDF report for an incident."""
+    from fastapi.responses import Response
+    from app.services.pdf_report import build_incident_report_html, render_html_to_pdf
+
+    inc = db.query(Incident).filter(Incident.id == incident_id).first()
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    _assert_linked_prison_scope(db, current_user, inc.recording_id, inc.live_session_id)
+
+    names = _user_name_map(db)
+    det = db.query(Detection).filter(Detection.id == inc.detection_id).first() if inc.detection_id else None
+    rec = db.query(Recording).filter(Recording.id == inc.recording_id).first() if inc.recording_id else None
+
+    seg_rows: List[Dict[str, Any]] = []
+    if inc.recording_id:
+        segs = (
+            db.query(TranscriptSegment)
+            .filter(TranscriptSegment.recording_id == inc.recording_id)
+            .order_by(TranscriptSegment.segment_index.asc())
+            .all()
+        )
+        seg_rows = [
+            {
+                "start_time_sec": s.start_time_sec,
+                "end_time_sec": s.end_time_sec,
+                "speaker_label": s.speaker_label,
+                "language_label": s.language_label,
+                "language_code": s.language_code,
+                "text": s.text,
+            }
+            for s in segs
+        ]
+    elif inc.live_session_id:
+        segs = (
+            db.query(TranscriptSegment)
+            .filter(TranscriptSegment.live_session_id == inc.live_session_id)
+            .order_by(TranscriptSegment.segment_index.asc())
+            .all()
+        )
+        seg_rows = [
+            {
+                "start_time_sec": s.start_time_sec,
+                "end_time_sec": s.end_time_sec,
+                "speaker_label": s.speaker_label,
+                "language_label": s.language_label,
+                "language_code": s.language_code,
+                "text": s.text,
+            }
+            for s in segs
+        ]
+
+    reviewed_actions = [h for h in (inc.review_history or []) if str(h.get("action", "")).startswith("STATUS_")]
+    if reviewed_actions:
+        officer_decision = inc.status
+        officer_name = str(reviewed_actions[-1].get("actor") or names.get(inc.assigned_to_id or "") or "Officer")
+    else:
+        officer_decision = "Not yet reviewed"
+        officer_name = names.get(inc.assigned_to_id or "", "Not yet reviewed") if inc.assigned_to_id else "Not yet reviewed"
+
+    html_doc = build_incident_report_html(
+        incident_id=inc.id,
+        reference_code=inc.reference_code,
+        recording_ref=rec.reference_code if rec else (inc.recording_id or "N/A"),
+        created_at_iso=inc.created_at.isoformat(),
+        category_name=inc.category_name,
+        category_code=inc.category_code,
+        priority=inc.priority,
+        why_flagged=det.explanation if det else "Flagged by contextual detection engine.",
+        start_time_sec=inc.start_time_sec,
+        end_time_sec=inc.end_time_sec,
+        segments=seg_rows,
+        excerpt=inc.transcript_excerpt,
+        translation=translation.strip() if (translation and translation.strip()) else "Not requested",
+        officer_decision=officer_decision,
+        officer_name=officer_name,
+        officer_remarks=inc.officer_remarks.strip() if (inc.officer_remarks and inc.officer_remarks.strip()) else "Not yet reviewed",
+    )
+    pdf_bytes = render_html_to_pdf(html_doc)
+
+    record_audit_event(
+        db,
+        action="INCIDENT_PDF_DOWNLOADED",
+        resource_type="INCIDENT",
+        resource_id=inc.id,
+        actor=current_user,
+        details={"reference_code": inc.reference_code},
+    )
+    db.commit()
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{inc.reference_code}_report.pdf"'},
+    )
 
 
 # ==============================================================================
@@ -1224,6 +1476,17 @@ def stop_live_session(
     return LiveSessionOut.model_validate(session)
 
 
+def _recent_live_context(db: Session, session_id: str, limit: int = 3) -> str:
+    rows = (
+        db.query(TranscriptSegment.text)
+        .filter(TranscriptSegment.live_session_id == session_id)
+        .order_by(TranscriptSegment.segment_index.desc())
+        .limit(limit)
+        .all()
+    )
+    return " ".join(r[0] for r in reversed(rows) if r and r[0])
+
+
 @api_router.post("/live/sessions/{session_id}/transcribe-chunk", tags=["Live Monitoring"])
 async def transcribe_live_chunk(
     session_id: str,
@@ -1285,6 +1548,7 @@ async def transcribe_live_chunk(
             asr_confidence=seg_data.confidence,
             live_session=session,
             segment_index=idx,
+            neighbor_context=_recent_live_context(db, session.id),
             is_demo_data=False,
         )
         idx += 1
@@ -1324,6 +1588,7 @@ async def submit_live_segment(
         asr_confidence=None,
         live_session=session,
         segment_index=idx,
+        neighbor_context=_recent_live_context(db, session.id),
         is_demo_data=False,
     )
     db.commit()
@@ -1340,15 +1605,26 @@ async def submit_live_segment(
 
 @ws_router.websocket("/ws/alerts")
 async def websocket_alerts(websocket: WebSocket, token: Optional[str] = Query(default=None)):
-    """Authenticated WebSocket stream for real-time alert notifications."""
+    """Authenticated WebSocket stream for officers authorised with alerts:view."""
     if not token:
         await websocket.close(code=4401)
         return
     try:
-        decode_access_token(token)
+        payload = decode_access_token(token)
+        user_id = payload.get("sub")
     except HTTPException:
         await websocket.close(code=4401)
         return
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == user_id, User.is_active == True).first()  # noqa: E712
+        perms = set(user.role.permissions or []) if (user and user.role) else set()
+        if not user or ("*" not in perms and "alerts:view" not in perms):
+            await websocket.close(code=4403)
+            return
+    finally:
+        db.close()
 
     await alert_hub.connect(websocket)
     try:
@@ -1367,19 +1643,28 @@ async def websocket_live_audio(websocket: WebSocket, session_id: str, token: Opt
         await websocket.close(code=4401)
         return
     try:
-        decode_access_token(token)
+        payload = decode_access_token(token)
+        user_id = payload.get("sub")
     except HTTPException:
         await websocket.close(code=4401)
         return
 
-    await websocket.accept()
     db = SessionLocal()
     try:
+        user = db.query(User).filter(User.id == user_id, User.is_active == True).first()  # noqa: E712
+        perms = set(user.role.permissions or []) if (user and user.role) else set()
+        if not user or ("*" not in perms and "live:monitor" not in perms):
+            await websocket.close(code=4403)
+            return
         session = db.query(LiveSession).filter(LiveSession.id == session_id).first()
         if not session:
-            await websocket.send_json({"type": "status", "status": "INTERRUPTED", "message": "Live session not found."})
             await websocket.close(code=4404)
             return
+        if "*" not in perms and user.prison_id and session.prison_id and user.prison_id != session.prison_id:
+            await websocket.close(code=4403)
+            return
+
+        await websocket.accept()
 
         session.status = "WAITING"
         db.commit()
@@ -1470,8 +1755,12 @@ def reports_analytics(
     reviewed_total = resolved_alerts + false_positives
     fp_rate = round((false_positives / reviewed_total) * 100, 1) if reviewed_total > 0 else None
 
+    from app.services.accuracy_eval import evaluate_labelled_testset
+
+    accuracy_report = evaluate_labelled_testset(db)
+
     return {
-        "data_disclaimer": "All metrics are computed strictly from persisted database records. Model evaluation metrics remain null until a verified labelled benchmark dataset is evaluated.",
+        "data_disclaimer": "All operational metrics are computed strictly from persisted database records. Benchmark metrics below come from the labelled EN/KN test set without modifying production data.",
         "summary": {
             "total_recordings": total_recordings,
             "total_alerts": total_alerts,
@@ -1485,12 +1774,14 @@ def reports_analytics(
         "language_breakdown": [{"language": name, "segments": cnt} for name, cnt in lang_rows],
         "review_outcomes": [{"status": st, "count": cnt} for st, cnt in outcome_rows],
         "model_evaluation": {
-            "benchmark_status": "PENDING_LABELLED_DATASET",
-            "precision": None,
-            "recall": None,
-            "f1_score": None,
-            "note": "No fabricated accuracy claims. Upload verified labelled test recordings to measure precision, recall, FP, and FN.",
+            "benchmark_status": "EVALUATED_SMALL_TESTSET",
+            "label": accuracy_report["label"],
+            "precision": accuracy_report["precision"],
+            "recall": accuracy_report["recall"],
+            "f1_score": accuracy_report["f1_score"],
+            "note": accuracy_report["label"],
         },
+        "accuracy_report": accuracy_report,
     }
 
 
@@ -1499,7 +1790,11 @@ def export_incidents_csv(
     current_user: User = Depends(require_permissions("reports:view")),
     db: Session = Depends(get_db),
 ):
-    incidents = db.query(Incident).order_by(Incident.created_at.desc()).all()
+    q = db.query(Incident)
+    if "*" not in get_user_permissions(current_user) and current_user.prison_id:
+        rec_ids = db.query(Recording.id).filter(or_(Recording.prison_id == current_user.prison_id, Recording.prison_id.is_(None))).subquery()
+        q = q.filter(or_(Incident.recording_id.in_(rec_ids), Incident.recording_id.is_(None)))
+    incidents = q.order_by(Incident.created_at.desc()).all()
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["Reference", "Category", "Priority", "Status", "Title", "Excerpt", "Is Demo Data", "Created At"])
@@ -1580,8 +1875,12 @@ def admin_update_user(
     if payload.prison_id is not None:
         user.prison_id = payload.prison_id or None
     if payload.is_active is not None:
+        if user.id == current_user.id and not payload.is_active:
+            raise HTTPException(status_code=400, detail="Administrators cannot deactivate their own account.")
         user.is_active = payload.is_active
     if payload.role_code is not None:
+        if user.id == current_user.id:
+            raise HTTPException(status_code=400, detail="Administrators cannot modify their own role.")
         role = db.query(Role).filter(Role.code == payload.role_code.upper()).first()
         if not role:
             raise HTTPException(status_code=400, detail="Invalid role code.")

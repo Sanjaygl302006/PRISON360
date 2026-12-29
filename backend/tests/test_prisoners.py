@@ -18,7 +18,9 @@ from app.main import app  # noqa: E402
 
 @pytest.fixture(scope="module")
 def client():
+    engine.dispose()
     Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
     with TestClient(app) as c:
         yield c
 

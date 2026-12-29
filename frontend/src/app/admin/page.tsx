@@ -238,12 +238,12 @@ export default function AdminPage() {
 
           {showUserForm && isAdmin && (
             <form onSubmit={registerUser} className="bg-white border border-canvas-border rounded-sm p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              <input required value={uName} onChange={(e) => setUName(e.target.value)} placeholder="Full name" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
-              <input required type="email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="Official email" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
-              <input required type="password" minLength={8} value={uPass} onChange={(e) => setUPass(e.target.value)} placeholder="Password (min 8 chars)" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
-              <input value={uBadge} onChange={(e) => setUBadge(e.target.value)} placeholder="Badge / Service ID" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
-              <input value={uFacility} onChange={(e) => setUFacility(e.target.value)} placeholder="Facility / Unit" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
-              <select value={uRole} onChange={(e) => setURole(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
+              <input id="admin-user-name" name="uName" aria-label="Full name" required value={uName} onChange={(e) => setUName(e.target.value)} placeholder="Full name" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <input id="admin-user-email" name="uEmail" aria-label="Official email" required type="email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="Official email" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <input id="admin-user-password" name="uPass" aria-label="Password" required type="password" minLength={8} value={uPass} onChange={(e) => setUPass(e.target.value)} placeholder="Password (min 8 chars)" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <input id="admin-user-badge" name="uBadge" aria-label="Badge or Service ID" value={uBadge} onChange={(e) => setUBadge(e.target.value)} placeholder="Badge / Service ID" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <input id="admin-user-facility" name="uFacility" aria-label="Facility or Unit" value={uFacility} onChange={(e) => setUFacility(e.target.value)} placeholder="Facility / Unit" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <select id="admin-user-role" name="uRole" aria-label="User role" value={uRole} onChange={(e) => setURole(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
                 <option value="OFFICER">Officer</option>
                 <option value="SUPERVISOR">Supervisor</option>
                 <option value="AUDITOR">Auditor (Read-Only)</option>
@@ -316,15 +316,15 @@ export default function AdminPage() {
 
           {showSourceForm && isAdmin && (
             <form onSubmit={registerSource} className="bg-white border border-canvas-border rounded-sm p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              <input required value={sCode} onChange={(e) => setSCode(e.target.value)} placeholder="Source code (e.g. BOOTH-A1)" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] font-mono" />
-              <input required value={sName} onChange={(e) => setSName(e.target.value)} placeholder="Display name" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
-              <input required value={sZone} onChange={(e) => setSZone(e.target.value)} placeholder="Facility zone / wing" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
-              <select value={sAdapter} onChange={(e) => setSAdapter(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
+              <input id="admin-source-code" name="sCode" aria-label="Source code" required value={sCode} onChange={(e) => setSCode(e.target.value)} placeholder="Source code (e.g. BOOTH-A1)" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] font-mono" />
+              <input id="admin-source-name" name="sName" aria-label="Display name" required value={sName} onChange={(e) => setSName(e.target.value)} placeholder="Display name" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <input id="admin-source-zone" name="sZone" aria-label="Facility zone or wing" required value={sZone} onChange={(e) => setSZone(e.target.value)} placeholder="Facility zone / wing" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <select id="admin-source-adapter" name="sAdapter" aria-label="Source adapter" value={sAdapter} onChange={(e) => setSAdapter(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
                 <option value="web_media_devices">Browser Mic (Consented)</option>
                 <option value="sip_authorised_trunk">Authorised SIP Trunk</option>
                 <option value="voip_authorised_bridge">Authorised VoIP Bridge</option>
               </select>
-              <input required value={sAuthRef} onChange={(e) => setSAuthRef(e.target.value)} placeholder="Authorisation / Order Ref" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <input id="admin-source-auth-ref" name="sAuthRef" aria-label="Authorisation or Order Ref" required value={sAuthRef} onChange={(e) => setSAuthRef(e.target.value)} placeholder="Authorisation / Order Ref" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
               <div className="flex items-center justify-end gap-2">
                 <button type="button" onClick={() => setShowSourceForm(false)} className="px-3.5 py-2 text-[13px] border border-canvas-border rounded-sm">Cancel</button>
                 <button type="submit" className="px-4 py-2 bg-obsidian text-white text-[13px] font-medium rounded-sm">Save Source</button>
@@ -370,20 +370,24 @@ export default function AdminPage() {
         <div className="space-y-4">
           {isAdmin && (
             <form onSubmit={addRule} className="bg-white border border-canvas-border rounded-sm p-4 flex flex-wrap items-center gap-3">
-              <select value={newCat} onChange={(e) => setNewCat(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
+              <select id="admin-rule-category" name="newCat" aria-label="Rule category" value={newCat} onChange={(e) => setNewCat(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
                 {categories.filter((c) => c.code !== "ROUTINE").map((c) => (
                   <option key={c.code} value={c.code}>{c.name}</option>
                 ))}
               </select>
-              <select value={newLang} onChange={(e) => setNewLang(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
+              <select id="admin-rule-language" name="newLang" aria-label="Rule language" value={newLang} onChange={(e) => setNewLang(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
                 <option value="multi">Multi</option>
                 <option value="en">EN</option>
                 <option value="kn">KN</option>
                 <option value="hi">HI</option>
+                <option value="ta">TA</option>
                 <option value="kn-en">KN-EN</option>
                 <option value="hi-en">HI-EN</option>
               </select>
               <input
+                id="admin-rule-phrase"
+                name="newPhrase"
+                aria-label="Contextual indicator phrase"
                 value={newPhrase}
                 onChange={(e) => setNewPhrase(e.target.value)}
                 placeholder="Add contextual indicator phrase…"

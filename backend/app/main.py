@@ -1,9 +1,11 @@
 """FastAPI application entrypoint for PRISON360."""
 
 from contextlib import asynccontextmanager
+import uuid
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.prisoners_router import prisoners_router
 from app.api.router import api_router, ws_router
@@ -49,6 +51,28 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_and_request_id_middleware(request: Request, call_next):
+    req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    request.state.request_id = req_id
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = req_id
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    req_id = getattr(request.state, "request_id", None)
+    logger.error("unhandled_exception", request_id=req_id, path=request.url.path, error_type=type(exc).__name__)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error.", "request_id": req_id},
+    )
 
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 app.include_router(prisoners_router, prefix=settings.api_v1_prefix)

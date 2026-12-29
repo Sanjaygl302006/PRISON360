@@ -196,7 +196,7 @@ class Recording(Base):
     retention_days: Mapped[int] = mapped_column(Integer, default=365)
     uploaded_by_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
     recorded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
     analyzed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     segments: Mapped[List["TranscriptSegment"]] = relationship(
@@ -321,7 +321,7 @@ class Detection(Base):
     config_version: Mapped[int] = mapped_column(Integer, default=1)
     review_status: Mapped[str] = mapped_column(String(30), default="PENDING_REVIEW")
     is_demo_data: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
 
     recording: Mapped[Optional["Recording"]] = relationship("Recording", back_populates="detections")
 
@@ -331,9 +331,9 @@ class Alert(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     alert_code: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
-    detection_id: Mapped[str] = mapped_column(String(36), ForeignKey("detections.id"), nullable=False)
-    recording_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("recordings.id"), nullable=True)
-    live_session_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("live_sessions.id"), nullable=True)
+    detection_id: Mapped[str] = mapped_column(String(36), ForeignKey("detections.id"), nullable=False, index=True)
+    recording_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("recordings.id"), nullable=True, index=True)
+    live_session_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("live_sessions.id"), nullable=True, index=True)
     category_code: Mapped[str] = mapped_column(String(50), nullable=False)
     category_name: Mapped[str] = mapped_column(String(120), nullable=False)
     priority: Mapped[str] = mapped_column(String(20), default="MEDIUM", index=True)
@@ -349,7 +349,9 @@ class Alert(Base):
     acknowledged_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     is_demo_data: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+    detection: Mapped["Detection"] = relationship("Detection")
 
 
 class Incident(Base):
@@ -357,10 +359,10 @@ class Incident(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     reference_code: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
-    alert_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("alerts.id"), nullable=True)
-    detection_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("detections.id"), nullable=True)
-    recording_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("recordings.id"), nullable=True)
-    live_session_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("live_sessions.id"), nullable=True)
+    alert_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("alerts.id"), nullable=True, index=True)
+    detection_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("detections.id"), nullable=True, index=True)
+    recording_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("recordings.id"), nullable=True, index=True)
+    live_session_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("live_sessions.id"), nullable=True, index=True)
     category_code: Mapped[str] = mapped_column(String(50), nullable=False)
     category_name: Mapped[str] = mapped_column(String(120), nullable=False)
     priority: Mapped[str] = mapped_column(String(20), default="MEDIUM")
@@ -377,7 +379,7 @@ class Incident(Base):
     review_history: Mapped[list] = mapped_column(JSON, default=list)
     is_auto_generated: Mapped[bool] = mapped_column(Boolean, default=True)
     is_demo_data: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 

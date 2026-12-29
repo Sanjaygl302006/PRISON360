@@ -36,7 +36,7 @@ d:\PRISON360\
 ### 1. Start the Backend (FastAPI)
 
 ```powershell
-cd d:\PRISON360\backend
+cd "PRISON360\backend"
 python -m uvicorn app.main:app --reload --port 8000
 ```
 

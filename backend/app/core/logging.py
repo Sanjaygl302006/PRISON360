@@ -25,6 +25,36 @@ try:
 
 except ImportError:
 
+    class _StdlibStructuredLogger:
+        """Minimal wrapper so stdlib logging accepts structlog-style **kwargs."""
+
+        def __init__(self, logger: logging.Logger) -> None:
+            self._logger = logger
+
+        def _fmt(self, msg: object, kwargs: dict) -> str:
+            if not kwargs:
+                return str(msg)
+            extras = " ".join(f"{k}={v!r}" for k, v in kwargs.items())
+            return f"{msg} {extras}"
+
+        def debug(self, msg: object, *args: object, **kwargs: object) -> None:
+            self._logger.debug(self._fmt(msg, kwargs), *args)
+
+        def info(self, msg: object, *args: object, **kwargs: object) -> None:
+            self._logger.info(self._fmt(msg, kwargs), *args)
+
+        def warning(self, msg: object, *args: object, **kwargs: object) -> None:
+            self._logger.warning(self._fmt(msg, kwargs), *args)
+
+        def error(self, msg: object, *args: object, **kwargs: object) -> None:
+            self._logger.error(self._fmt(msg, kwargs), *args)
+
+        def exception(self, msg: object, *args: object, **kwargs: object) -> None:
+            self._logger.exception(self._fmt(msg, kwargs), *args)
+
+        def critical(self, msg: object, *args: object, **kwargs: object) -> None:
+            self._logger.critical(self._fmt(msg, kwargs), *args)
+
     def configure_logging(debug: bool = True) -> None:
         level = logging.DEBUG if debug else logging.INFO
         logging.basicConfig(
@@ -34,5 +64,5 @@ except ImportError:
         )
 
     def get_logger(name: str = "prison360"):
-        return logging.getLogger(name)
+        return _StdlibStructuredLogger(logging.getLogger(name))
 

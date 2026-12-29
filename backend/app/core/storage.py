@@ -18,6 +18,26 @@ from app.core.config import get_settings
 ALLOWED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac"}
 
 
+def validate_audio_signature(data: bytes, ext: str) -> bool:
+    """Validate audio file magic-byte signatures against the declared extension."""
+    if not data or len(data) < 4:
+        return False
+    ext = ext.lower()
+    if ext == ".wav":
+        return data[:4] == b"RIFF"
+    if ext == ".mp3":
+        return data[:3] == b"ID3" or (data[0] == 0xFF and (data[1] & 0xE0) == 0xE0)
+    if ext == ".ogg":
+        return data[:4] == b"OggS"
+    if ext == ".flac":
+        return data[:4] == b"fLaC"
+    if ext == ".webm":
+        return data[:4] == b"\x1a\x45\xdf\xa3"
+    if ext == ".m4a":
+        return len(data) >= 8 and data[4:8] == b"ftyp"
+    return False
+
+
 def sanitize_filename(filename: str) -> str:
     base = Path(filename).name
     cleaned = re.sub(r"[^a-zA-Z0-9._-]", "_", base)

@@ -54,6 +54,16 @@ DIRECT_ACTION_MARKERS = [
     "naale", "yaarigu helbeda", "aaj raat", "kisi ko mat batana",
 ]
 
+# Unusual, evasive, or coded speech cues (catches suspicious talk outside fixed rules)
+UNUSUAL_TALK_MARKERS = [
+    "code word", "coded", "secret message", "secretly", "don't use names",
+    "no names", "keep it quiet", "keep quiet", "don't tell anyone", "nobody knows",
+    "shift change", "guard is watching", "guards are watching", "after lockdown",
+    "pass the package", "drop the package", "hide it", "hidden", "smuggle",
+    "contraband", "burn the", "delete the", "signal me", "meet outside",
+    "unusual", "suspicious", "strange talk", "whisper",
+]
+
 PRIORITY_RANK = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0}
 
 
@@ -118,6 +128,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
     ) -> ClassificationOutput:
         combined_text = f"{neighbor_context} {text}".strip()
         text_lower = (text or "").lower()
+        combined_lower = combined_text.lower()
 
         latest_ver = (
             db.query(DetectionConfigVersion)
@@ -134,23 +145,62 @@ class ContextualRulesClassifier(BaseContextualClassifier):
 
         reported_marker = _has_marker(combined_text, REPORTED_SPEECH_MARKERS)
         hypothetical_marker = _has_marker(combined_text, HYPOTHETICAL_MARKERS)
-        direct_marker = _has_marker(text, DIRECT_ACTION_MARKERS)
+        direct_marker = _has_marker(combined_text, DIRECT_ACTION_MARKERS)
 
         # Score candidate categories from database-configured rules
+        # Match current segment first; include neighbor_context only when current segment
+        # also contributes a signal or action cue (prevents repeating old alerts on routine lines).
         scores: dict[str, float] = {}
         matched_by_cat: dict[str, List[str]] = {}
+        current_has_signal = False
 
         for rule in rules:
-            if rule.category_code not in categories:
-                continue
-            if rule.rule_type == "EXCLUSION":
+            if rule.category_code not in categories or rule.rule_type == "EXCLUSION":
                 continue
             if _phrase_matches(text_lower, rule.phrase):
+                current_has_signal = True
                 scores[rule.category_code] = scores.get(rule.category_code, 0.0) + float(rule.weight)
                 matched_by_cat.setdefault(rule.category_code, []).append(rule.phrase)
 
-        # Remove routine if no rule signals matched — check approved ML offensive baseline on Kannada/code-mixed text only
+        if neighbor_context and (current_has_signal or direct_marker):
+            for rule in rules:
+                if rule.category_code not in categories or rule.rule_type == "EXCLUSION":
+                    continue
+                already = matched_by_cat.get(rule.category_code, [])
+                if rule.phrase not in already and _phrase_matches(combined_lower, rule.phrase):
+                    scores[rule.category_code] = scores.get(rule.category_code, 0.0) + float(rule.weight)
+                    matched_by_cat.setdefault(rule.category_code, []).append(rule.phrase)
+
+        # Remove routine if no rule signals matched — check unusual/coded talk & ML baseline
         if not scores:
+            unusual_hits = [m for m in UNUSUAL_TALK_MARKERS if m.lower() in combined_lower]
+            if not hypothetical_marker and not reported_marker and (
+                len(unusual_hits) >= 2 or (len(unusual_hits) == 1 and direct_marker is not None)
+            ):
+                unusual_marker = unusual_hits[0]
+                fallback_code = next(
+                    (c for c in ("CODED_COMM", "CONTRABAND", "THREAT", "ABUSE") if c in categories),
+                    next((c for c in categories if c != "ROUTINE"), None),
+                )
+                if fallback_code is not None:
+                    cat = categories[fallback_code]
+                    return ClassificationOutput(
+                        category_code=fallback_code,
+                        category_name=cat.name,
+                        priority=cat.default_priority,
+                        context_classification="DIRECT_INDICATOR",
+                        confidence=0.68,
+                        explanation=(
+                            f"Why flagged: {cat.name} — matched {', '.join(unusual_hits[:3])}. "
+                            "Requires human officer verification."
+                        ),
+                        matched_signals=unusual_hits[:3],
+                        should_alert=True,
+                        should_create_incident=False,
+                        model_name=self.MODEL_NAME,
+                        config_version=config_version,
+                    )
+
             if not hypothetical_marker and not reported_marker and "ABUSE" in categories and language_code in ("kn-en", "kn"):
                 from app.services.ml_offensive_adapter import get_offensive_ml_classifier
 
@@ -224,18 +274,32 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             bonus = 0.14 if direct_marker else 0.0
             adjusted_score = min(0.95, 0.42 + (raw_score * 0.38) + bonus)
             priority = cat.default_priority
-            should_alert = adjusted_score >= 0.54 and best_code != "ROUTINE"
+            # A single-word keyword alone must NOT raise an alert (highlight only);
+            # require 2+ matched signals, or a multi-word high-severity phrase (>=0.78),
+            # or a strong signal (>=0.55) paired with an actionability/plan cue.
+            is_multiword_severe = len(matched) == 1 and " " in matched[0] and raw_score >= 0.78
+            has_sufficient_evidence = (
+                len(matched) >= 2
+                or is_multiword_severe
+                or (direct_marker is not None and raw_score >= 0.55)
+            )
+            should_alert = adjusted_score >= 0.54 and best_code != "ROUTINE" and has_sufficient_evidence
             should_incident = (
                 should_alert
                 and cat.auto_incident_enabled
                 and PRIORITY_RANK.get(priority, 0) >= PRIORITY_RANK["MEDIUM"]
             )
-            action_note = f" Actionability cue detected ('{direct_marker}')." if direct_marker else ""
-            explanation = (
-                f"Preliminary indicator for '{cat.name}' based on signal(s): {', '.join(matched[:4])}."
-                f"{action_note} No mitigating hypothetical or reported-speech markers found in segment. "
-                "Requires human officer verification."
-            )
+            action_note = f" + cue '{direct_marker}'" if direct_marker else ""
+            if should_alert:
+                explanation = (
+                    f"Why flagged: {cat.name} — matched {', '.join(matched[:4])}{action_note}. "
+                    "Requires human verification."
+                )
+            else:
+                explanation = (
+                    f"Keyword highlight only ({', '.join(matched[:3])}); "
+                    "no threat or plan context — no alert raised."
+                )
 
         return ClassificationOutput(
             category_code=best_code,

@@ -135,6 +135,8 @@ export interface AlertItem {
   summary: string;
   excerpt: string;
   timestamp_sec: number;
+  matched_signals?: string[];
+  explanation?: string;
   assigned_to_id?: string | null;
   assigned_to_name?: string | null;
   officer_remarks: string;

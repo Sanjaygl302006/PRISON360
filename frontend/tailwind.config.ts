@@ -5,40 +5,40 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Pure white + lightish yellow (soft sand) + rich olive green palette
+        // Enterprise Forest Green (#064E32) + Emerald (#138A50) + Clean Light Grey (#F7F9F7)
         obsidian: {
-          DEFAULT: "#4A5D3F",
-          soft: "#36462E",
-          elevated: "#5B704E",
-          border: "#D9D3B8",
-          muted: "#5B6B51",
+          DEFAULT: "#064E32",
+          soft: "#053E28",
+          elevated: "#138A50",
+          border: "#E2E8E3",
+          muted: "#68756D",
         },
         canvas: {
-          DEFAULT: "#FFFFFF",
+          DEFAULT: "#F7F9F7",
           surface: "#FFFFFF",
-          subtle: "#FAF6E6",
-          border: "#E2DCC5",
+          subtle: "#F1F5F2",
+          border: "#E2E8E3",
         },
         ink: {
-          DEFAULT: "#1D2418",
-          secondary: "#525E49",
-          tertiary: "#737F69",
+          DEFAULT: "#17231D",
+          secondary: "#68756D",
+          tertiary: "#7F8D84",
         },
         amberx: {
-          DEFAULT: "#4A5D3F", // Primary olive green accent
-          soft: "#FAF3D6",    // Lightish yellow highlight
-          dark: "#36462E",    // Deep olive green
+          DEFAULT: "#138A50",
+          soft: "#ECFDF3",
+          dark: "#064E32",
         },
         military: {
-          DEFAULT: "#4A5D3F",
-          hover: "#36462E",
-          light: "#647A56",
-          tint: "#EFF3EB",
+          DEFAULT: "#064E32",
+          hover: "#053E28",
+          light: "#138A50",
+          tint: "#ECFDF3",
         },
         sand: {
-          DEFAULT: "#FAF6E6",
-          border: "#E2DCC5",
-          accent: "#EBDFA9",
+          DEFAULT: "#F1F5F2",
+          border: "#E2E8E3",
+          accent: "#D1E7DA",
         },
         critical: {
           DEFAULT: "#B33A3A",

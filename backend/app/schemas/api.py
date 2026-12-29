@@ -111,6 +111,8 @@ class TranscriptSegmentOut(ORMBase):
 
 
 class DetectionOut(ORMBase):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
+
     id: str
     recording_id: Optional[str] = None
     live_session_id: Optional[str] = None
@@ -189,6 +191,11 @@ class AnalyzeTextRequest(BaseModel):
     end_time_sec: float = 5.0
 
 
+class TranslateRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=10000)
+    target_lang: str = Field(default="en", pattern="^(en|kn|hi|ta|te)$")
+
+
 # --- Alerts ---
 class AlertOut(ORMBase):
     id: str
@@ -203,6 +210,8 @@ class AlertOut(ORMBase):
     summary: str
     excerpt: str
     timestamp_sec: float
+    matched_signals: List[str] = Field(default_factory=list)
+    explanation: str = ""
     assigned_to_id: Optional[str] = None
     assigned_to_name: Optional[str] = None
     officer_remarks: str

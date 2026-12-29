@@ -8,10 +8,14 @@ import {
   Bell,
   Database,
   FileAudio,
+  FolderOpen,
+  Play,
   Radio,
   ScrollText,
   Server,
+  Shield,
   ShieldAlert,
+  UserCheck,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatDateTime, formatDuration } from "@/lib/format";
@@ -91,58 +95,101 @@ export default function OverviewPage() {
   const readySources = data.audio_sources.filter((s) => s.health_status === "READY" || s.health_status === "ACTIVE").length;
 
   return (
-    <div className="space-y-7">
-      <PageHeader
-        title="Operational Command Centre"
-        description="Real-time status of authorised audio sources, review queues, and system health."
-        actions={
-          <>
-            <Link
-              href="/recordings"
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-[13px] font-medium bg-canvas-surface border border-canvas-border hover:border-ink-tertiary text-ink rounded-sm transition-colors"
-            >
-              <FileAudio className="w-4 h-4" /> Recorded Audio
-            </Link>
-            <Link
-              href="/live"
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-[13px] font-semibold bg-[#3B4A32] hover:bg-[#2D3926] text-white rounded-sm transition-colors"
-            >
-              <Radio className="w-4 h-4" /> Live Monitoring
-            </Link>
-          </>
-        }
-      />
-
-      {/* A. Operational Status Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 bg-canvas-surface border border-canvas-border divide-y lg:divide-y-0 lg:divide-x divide-canvas-border rounded-sm">
-        {[
-          { label: "Authorised Sources", value: `${readySources} / ${data.audio_sources.length}`, sub: "Ready or active feeds" },
-          { label: "Active Live Sessions", value: m.active_live_sessions, sub: "Connected right now" },
-          { label: "Pending Human Reviews", value: m.pending_officer_reviews, sub: `${m.flagged_segments} flagged segments`, accent: m.pending_officer_reviews > 0 ? "text-amberx-dark" : "" },
-          { label: "Open Cases", value: m.open_incidents, sub: `${m.total_recordings} recordings analysed`, accent: m.open_incidents > 0 ? "text-critical-dark" : "" },
-        ].map((kpi) => (
-          <div key={kpi.label} className="p-5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary">{kpi.label}</div>
-            <div className={`text-[28px] font-semibold tabular-nums mt-1.5 leading-none ${kpi.accent || "text-ink"}`}>
-              {kpi.value}
-            </div>
-            <div className="text-[11.5px] text-ink-tertiary mt-2">{kpi.sub}</div>
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-full bg-[#064E32] flex items-center justify-center shadow-sm shrink-0">
+            <Shield className="w-5 h-5 text-white" />
           </div>
-        ))}
+          <div>
+            <h1 className="text-[22px] font-bold text-[#17231D] tracking-tight">Operational Command Centre</h1>
+            <p className="text-[13px] text-[#68756D]">
+              Real-time status of authorised audio sources, review queues, and system health.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <Link
+            href="/recordings"
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-[13px] font-medium bg-white border border-[#E2E8E3] hover:border-[#138A50] text-[#17231D] rounded-lg shadow-sm transition-colors"
+          >
+            <FileAudio className="w-4 h-4 text-[#68756D]" /> Recorded Audio
+          </Link>
+          <Link
+            href="/live"
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-[13px] font-semibold bg-[#064E32] hover:bg-[#138A50] text-white rounded-lg shadow-sm transition-colors"
+          >
+            <Radio className="w-4 h-4" /> Live Monitoring
+            <span className="w-2 h-2 rounded-full bg-[#4ADE80]" />
+          </Link>
+        </div>
       </div>
 
-      {/* B. Priority Review Queue + D. System Health */}
-      <div className="grid lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-8 bg-canvas-surface border border-canvas-border rounded-sm flex flex-col">
-          <div className="px-5 py-3.5 border-b border-canvas-border flex items-center justify-between">
-            <h2 className="text-[14px] flex items-center gap-2">
-              <Bell className="w-4 h-4 text-amberx" /> Priority Review Queue
+      {/* A. 4 Distinct KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          {
+            label: "Authorised Sources",
+            value: `${readySources} / ${data.audio_sources.length}`,
+            sub: "Ready or active feeds",
+            icon: Play,
+            cardCls: "bg-[#ECFDF3] border-[#CBEAD7]",
+            iconBg: "bg-[#D1F5DF] text-[#064E32]",
+          },
+          {
+            label: "Active Live Sessions",
+            value: m.active_live_sessions,
+            sub: "Connected right now",
+            icon: Radio,
+            cardCls: "bg-[#EFF6FF] border-[#D3E3FD]",
+            iconBg: "bg-[#DBEAFE] text-[#1D4ED8]",
+          },
+          {
+            label: "Pending Human Reviews",
+            value: m.pending_officer_reviews,
+            sub: `${m.flagged_segments} flagged segments`,
+            icon: UserCheck,
+            cardCls: "bg-[#FFFBEB] border-[#FDE68A]",
+            iconBg: "bg-[#FEF3C7] text-[#B45309]",
+          },
+          {
+            label: "Open Cases",
+            value: m.open_incidents,
+            sub: `${m.total_recordings} recordings analysed`,
+            icon: FolderOpen,
+            cardCls: "bg-[#EEF2FF] border-[#D6DDFC]",
+            iconBg: "bg-[#E0E7FF] text-[#3730A3]",
+          },
+        ].map((kpi) => {
+          const Icon = kpi.icon;
+          return (
+            <div key={kpi.label} className={`p-4 rounded-xl border shadow-sm flex items-center gap-3.5 ${kpi.cardCls}`}>
+              <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${kpi.iconBg}`}>
+                <Icon className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#17231D]/75">{kpi.label}</div>
+                <div className="text-[26px] font-bold tabular-nums text-[#17231D] leading-tight mt-0.5">
+                  {kpi.value}
+                </div>
+                <div className="text-[11.5px] text-[#68756D] mt-0.5 truncate">{kpi.sub}</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* B. Priority Review Queue + System Health */}
+      <div className="grid lg:grid-cols-12 gap-5">
+        <section className="lg:col-span-8 bg-white border border-[#E2E8E3] rounded-xl shadow-sm overflow-hidden flex flex-col">
+          <div className={`px-5 py-3 text-white flex items-center justify-between ${data.recent_alerts.length > 0 ? "bg-[#7F1D1D]" : "bg-[#064E32]"}`}>
+            <h2 className="text-[14px] font-semibold text-white flex items-center gap-2">
+              <Bell className="w-4 h-4 text-[#FDE68A]" /> Priority Review Queue
             </h2>
-            {data.recent_alerts.length > 0 && (
-              <Link href="/alerts" className="text-[12px] text-ink-secondary hover:text-ink inline-flex items-center gap-1">
-                Open Queue <ArrowRight className="w-3 h-3" />
-              </Link>
-            )}
+            <Link href="/alerts" className="text-[12px] text-white/85 hover:text-white inline-flex items-center gap-1">
+              View all <ArrowRight className="w-3 h-3" />
+            </Link>
           </div>
           {data.recent_alerts.length === 0 ? (
             <EmptyState
@@ -153,19 +200,19 @@ export default function OverviewPage() {
               actionHref="/recordings"
             />
           ) : (
-            <div className="divide-y divide-canvas-border">
+            <div className="divide-y divide-[#E2E8E3]">
               {data.recent_alerts.map((a) => (
-                <Link key={a.id} href="/alerts" className="block px-5 py-3.5 hover:bg-canvas-subtle/60 transition-colors">
+                <Link key={a.id} href="/alerts" className="block px-5 py-3.5 hover:bg-[#F7F9F7] transition-colors">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2">
                       <PriorityBadge priority={a.priority} />
-                      <span className="font-mono text-[11.5px] text-ink-secondary">{a.alert_code}</span>
-                      <span className="font-mono text-[11px] text-ink-tertiary">@ {formatDuration(a.timestamp_sec)}</span>
+                      <span className="font-mono text-[11.5px] text-[#68756D]">{a.alert_code}</span>
+                      <span className="font-mono text-[11px] text-[#7F8D84]">@ {formatDuration(a.timestamp_sec)}</span>
                     </div>
                     <StatusBadge status={a.status} />
                   </div>
-                  <div className="text-[13.5px] font-medium text-ink mt-1.5">{a.summary}</div>
-                  <div className="text-[12px] text-ink-secondary mt-0.5 line-clamp-1">“{a.excerpt}”</div>
+                  <div className="text-[13.5px] font-medium text-[#17231D] mt-1.5">{a.summary}</div>
+                  <div className="text-[12px] text-[#68756D] mt-0.5 line-clamp-1">“{a.excerpt}”</div>
                 </Link>
               ))}
             </div>
@@ -173,45 +220,45 @@ export default function OverviewPage() {
         </section>
 
         {/* System Health */}
-        <section className="lg:col-span-4 bg-canvas-surface border border-canvas-border rounded-sm">
-          <div className="px-5 py-3.5 border-b border-canvas-border flex items-center gap-2">
-            <Server className="w-4 h-4 text-ink-secondary" />
-            <h2 className="text-[14px]">System Health</h2>
+        <section className="lg:col-span-4 bg-white border border-[#E2E8E3] rounded-xl shadow-sm overflow-hidden">
+          <div className="px-5 py-3 bg-[#064E32] text-white flex items-center gap-2">
+            <Server className="w-4 h-4 text-[#86EFAC]" />
+            <h2 className="text-[14px] font-semibold text-white">System Health</h2>
           </div>
-          <div className="divide-y divide-canvas-border text-[13px]">
+          <div className="divide-y divide-[#E2E8E3] text-[13px]">
             <div className="px-5 py-3.5 flex items-center justify-between gap-2">
-              <span className="text-ink-secondary flex items-center gap-2"><Activity className="w-3.5 h-3.5" /> API Service</span>
+              <span className="text-[#17231D] flex items-center gap-2"><Activity className="w-4 h-4 text-[#68756D]" /> API Service</span>
               <StatusBadge status={health?.status === "ok" ? "OK" : "OFFLINE"} />
             </div>
             <div className="px-5 py-3.5 flex items-center justify-between gap-2">
-              <span className="text-ink-secondary flex items-center gap-2"><Database className="w-3.5 h-3.5" /> Database</span>
-              <span className="font-mono text-[12px] text-ink uppercase">{health?.database_backend || "unknown"}</span>
+              <span className="text-[#17231D] flex items-center gap-2"><Database className="w-4 h-4 text-[#68756D]" /> Database</span>
+              <span className="font-mono text-[12px] font-semibold text-[#17231D] uppercase">{health?.database_backend || "unknown"}</span>
             </div>
             <div className="px-5 py-3.5 space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-ink-secondary">Transcription Engine</span>
+                <span className="text-[#17231D]">Transcription Engine</span>
                 <StatusBadge status={health?.asr_engine?.weights_cached ? "READY" : "DEGRADED"} />
               </div>
-              <p className="text-[11px] text-ink-tertiary leading-snug">
+              <p className="text-[11px] text-[#68756D] leading-snug">
                 {health?.asr_engine?.provider || "unavailable"} — {health?.asr_engine?.weights_cached ? "Local weights cached" : "Weights not cached locally"}
               </p>
             </div>
             <div className="px-5 py-3.5 flex items-center justify-between gap-2">
-              <span className="text-ink-secondary">Contextual Engine</span>
-              <span className="font-mono text-[11.5px] text-ink">{health?.classifier?.model_name || "unavailable"}</span>
+              <span className="text-[#17231D]">Contextual Engine</span>
+              <span className="font-mono text-[11.5px] text-[#17231D]">{health?.classifier?.model_name || "unavailable"}</span>
             </div>
           </div>
         </section>
       </div>
 
       {/* C. Recent Operational Activity & Recent Recordings */}
-      <div className="grid lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-6 bg-canvas-surface border border-canvas-border rounded-sm">
-          <div className="px-5 py-3.5 border-b border-canvas-border flex items-center justify-between">
-            <h2 className="text-[14px] flex items-center gap-2">
-              <ScrollText className="w-4 h-4 text-ink-secondary" /> Recent Operational Activity
+      <div className="grid lg:grid-cols-12 gap-5">
+        <section className="lg:col-span-6 bg-white border border-[#E2E8E3] rounded-xl shadow-sm overflow-hidden">
+          <div className="px-5 py-3 bg-[#064E32] text-white flex items-center justify-between">
+            <h2 className="text-[14px] font-semibold text-white flex items-center gap-2">
+              <ScrollText className="w-4 h-4 text-[#86EFAC]" /> Recent Operational Activity
             </h2>
-            <Link href="/audit-logs" className="text-[12px] text-ink-secondary hover:text-ink inline-flex items-center gap-1">
+            <Link href="/audit-logs" className="text-[12px] text-white/85 hover:text-white inline-flex items-center gap-1">
               All logs <ArrowRight className="w-3 h-3" />
             </Link>
           </div>
@@ -222,16 +269,19 @@ export default function OverviewPage() {
               description="System actions, uploads, and officer reviews are logged automatically."
             />
           ) : (
-            <div className="divide-y divide-canvas-border">
+            <div className="divide-y divide-[#E2E8E3]">
               {data.recent_audit_logs.slice(0, 6).map((log) => (
-                <div key={log.id} className="px-5 py-3 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="font-mono text-[12px] font-medium text-ink truncate">{log.action}</div>
-                    <div className="text-[11.5px] text-ink-secondary truncate">
-                      {log.actor_email} · {log.actor_role}
+                <div key={log.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="w-2 h-2 rounded-full bg-[#138A50] mt-1.5 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-mono text-[12px] font-semibold text-[#17231D] truncate">{log.action}</div>
+                      <div className="text-[11.5px] text-[#68756D] truncate">
+                        {log.actor_email} · {log.actor_role}
+                      </div>
                     </div>
                   </div>
-                  <span className="text-[11px] text-ink-tertiary whitespace-nowrap tabular-nums">
+                  <span className="text-[11px] text-[#68756D] whitespace-nowrap tabular-nums">
                     {formatDateTime(log.created_at)}
                   </span>
                 </div>
@@ -240,12 +290,12 @@ export default function OverviewPage() {
           )}
         </section>
 
-        <section className="lg:col-span-6 bg-canvas-surface border border-canvas-border rounded-sm">
-          <div className="px-5 py-3.5 border-b border-canvas-border flex items-center justify-between">
-            <h2 className="text-[14px] flex items-center gap-2">
-              <FileAudio className="w-4 h-4 text-ink-secondary" /> Recent Recordings
+        <section className="lg:col-span-6 bg-white border border-[#E2E8E3] rounded-xl shadow-sm overflow-hidden">
+          <div className="px-5 py-3 bg-[#064E32] text-white flex items-center justify-between">
+            <h2 className="text-[14px] font-semibold text-white flex items-center gap-2">
+              <FileAudio className="w-4 h-4 text-[#86EFAC]" /> Recent Recordings
             </h2>
-            <Link href="/recordings" className="text-[12px] text-ink-secondary hover:text-ink inline-flex items-center gap-1">
+            <Link href="/recordings" className="text-[12px] text-white/85 hover:text-white inline-flex items-center gap-1">
               View all <ArrowRight className="w-3 h-3" />
             </Link>
           </div>
@@ -258,12 +308,17 @@ export default function OverviewPage() {
               actionHref="/recordings"
             />
           ) : (
-            <div className="divide-y divide-canvas-border">
+            <div className="divide-y divide-[#E2E8E3]">
               {data.recent_recordings.slice(0, 6).map((rec) => (
-                <Link key={rec.id} href={`/recordings?id=${rec.id}`} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-canvas-subtle/60 transition-colors">
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-medium text-ink truncate">{rec.title}</div>
-                    <div className="text-[11.5px] font-mono text-ink-secondary">{rec.reference_code} · {formatDuration(rec.duration_seconds)}</div>
+                <Link key={rec.id} href={`/recordings?id=${rec.id}`} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-[#F7F9F7] transition-colors">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-7 h-7 rounded-full bg-[#F1F5F2] border border-[#E2E8E3] flex items-center justify-center shrink-0">
+                      <Play className="w-3.5 h-3.5 text-[#064E32]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-medium text-[#17231D] truncate">{rec.title}</div>
+                      <div className="text-[11.5px] font-mono text-[#68756D]">{rec.reference_code} · {formatDuration(rec.duration_seconds)}</div>
+                    </div>
                   </div>
                   <StatusBadge status={rec.processing_status} />
                 </Link>

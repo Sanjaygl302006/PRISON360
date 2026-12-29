@@ -51,10 +51,23 @@ class BaseASRAdapter(ABC):
 class FasterWhisperAdapter(BaseASRAdapter):
     """Local Faster-Whisper adapter (runs offline once weights are cached)."""
 
-    def __init__(self, model_size: str = "base", device: str = "cpu", compute_type: str = "int8"):
+    SUPPORTED_ASR_LANGS = {"ta", "te", "kn", "hi", "ml", "en"}
+
+    def __init__(
+        self,
+        model_size: str = "small",
+        device: str = "cpu",
+        compute_type: str = "int8",
+        model_dir: Optional[str] = None,
+        vad_threshold: float = 0.5,
+        lid_confidence_floor: float = 0.55,
+    ):
         self.model_size = model_size
         self.device = device
         self.compute_type = compute_type
+        self.model_dir = model_dir
+        self.vad_threshold = vad_threshold
+        self.lid_confidence_floor = lid_confidence_floor
         self._model = None
         self._available = False
         self._init_error: Optional[str] = None
@@ -95,15 +108,23 @@ class FasterWhisperAdapter(BaseASRAdapter):
             ),
         }
 
+    def _resolve_local_model_path(self) -> str:
+        if self.model_dir:
+            base = Path(self.model_dir)
+            for candidate in (base / f"whisper-{self.model_size}", base / f"faster-whisper-{self.model_size}", base):
+                if candidate.is_dir() and (candidate / "model.bin").is_file():
+                    return str(candidate)
+        return self.model_size
+
     def _load_model(self):
         if self._model is not None:
             return self._model
         from faster_whisper import WhisperModel
 
-        logger.info("loading_whisper_model", model_size=self.model_size, device=self.device)
-        # Allow local cache first; falls back to download only if network permits
+        model_ref = self._resolve_local_model_path()
+        logger.info("loading_whisper_model", model_size=model_ref, device=self.device)
         self._model = WhisperModel(
-            self.model_size,
+            model_ref,
             device=self.device,
             compute_type=self.compute_type,
         )
@@ -168,20 +189,33 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 "repetition_penalty": 1.25,
                 "no_repeat_ngram_size": 3,
                 "vad_filter": True,
-                "vad_parameters": {"min_silence_duration_ms": 400},
+                "vad_parameters": {"threshold": self.vad_threshold, "min_silence_duration_ms": 400},
                 "condition_on_previous_text": False,
                 "no_speech_threshold": 0.6,
                 "compression_ratio_threshold": 2.0,
                 "task": "transcribe",
             }
-            if language and language not in ("auto", "und"):
+            if language and language not in ("auto", "und", "mixed"):
                 kwargs["language"] = language
-                # Guide decoder toward the target Unicode script (prevents Urdu/Tamil script drift)
+                # Guide decoder toward the target Unicode script (prevents script drift)
                 if language == "kn":
                     kwargs["initial_prompt"] = "ಇದು ಕನ್ನಡ ಭಾಷೆಯ ಸಂಭಾಷಣೆ. ನಮಸ್ಕಾರ, ನಾಳೆ ಮನೆಗೆ ಬನ್ನಿ."
                 elif language == "hi":
                     kwargs["initial_prompt"] = "यह हिंदी भाषा की बातचीत है। नमस्ते, कल आइए।"
+                elif language == "ta":
+                    kwargs["initial_prompt"] = "இது தமிழ் மொழி உரையாடல். வணக்கம், நாளை வாருங்கள்."
+                elif language == "te":
+                    kwargs["initial_prompt"] = "ఇది తెలుగు భాష సంభాషణ. నమస్కారం, రేపు రండి."
+                elif language == "ml":
+                    kwargs["initial_prompt"] = "ഇത് മലയാളം സംഭാഷണമാണ്. നമസ്കാരം."
             segments_iter, info = model.transcribe(str(target_path), **kwargs)
+            raw_lang = getattr(info, "language", None)
+            raw_prob = float(getattr(info, "language_probability", 1.0) or 1.0)
+            detected_lang = (
+                raw_lang
+                if (raw_lang in self.SUPPORTED_ASR_LANGS and raw_prob >= self.lid_confidence_floor)
+                else "mixed"
+            )
             segments: List[ASRSegment] = []
             for seg in segments_iter:
                 txt = (seg.text or "").strip()
@@ -213,14 +247,14 @@ class FasterWhisperAdapter(BaseASRAdapter):
                         end_time_sec=round(float(seg.end), 2),
                         text=txt,
                         confidence=conf,
-                        detected_language=getattr(info, "language", None),
+                        detected_language=detected_lang,
                         speaker_label="Speaker 1",
                     )
                 )
             return ASRResult(
                 status="COMPLETED",
                 engine=f"faster-whisper ({self.model_size})",
-                note=f"Transcribed {len(segments)} segment(s). Primary detected language: {getattr(info, 'language', 'und')}.",
+                note=f"Transcribed {len(segments)} segment(s). Primary detected language: {detected_lang}.",
                 segments=segments,
             )
         except Exception as exc:
@@ -271,9 +305,12 @@ def get_asr_adapter() -> BaseASRAdapter:
             _adapter_singleton = UnavailableASRAdapter()
         else:
             _adapter_singleton = FasterWhisperAdapter(
-                model_size=settings.whisper_model_size,
+                model_size=settings.whisper_asr_model or settings.whisper_model_size,
                 device=settings.whisper_device,
                 compute_type=settings.whisper_compute_type,
+                model_dir=settings.model_dir,
+                vad_threshold=settings.vad_threshold,
+                lid_confidence_floor=settings.lid_confidence_floor,
             )
     return _adapter_singleton
 

@@ -102,6 +102,9 @@ export default function IntelligencePage() {
 
         <div className="mt-4 flex flex-col sm:flex-row gap-3">
           <textarea
+            id="intelligence-sandbox-text"
+            name="sandboxText"
+            aria-label="Statement to evaluate"
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={2}

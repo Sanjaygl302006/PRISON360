@@ -150,8 +150,10 @@ export default function LoginPage() {
                 {setupRequired && (
                   <>
                     <div>
-                      <label className="block text-[12px] font-medium text-ink-secondary mb-1.5">Full Name</label>
+                      <label htmlFor="login-full-name" className="block text-[12px] font-medium text-ink-secondary mb-1.5">Full Name</label>
                       <input
+                        id="login-full-name"
+                        name="fullName"
                         type="text"
                         required
                         value={fullName}
@@ -161,8 +163,10 @@ export default function LoginPage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-[12px] font-medium text-ink-secondary mb-1.5">Facility / Unit</label>
+                      <label htmlFor="login-facility" className="block text-[12px] font-medium text-ink-secondary mb-1.5">Facility / Unit</label>
                       <input
+                        id="login-facility"
+                        name="facility"
                         type="text"
                         value={facility}
                         onChange={(e) => setFacility(e.target.value)}
@@ -174,8 +178,10 @@ export default function LoginPage() {
                 )}
 
                 <div>
-                  <label className="block text-[12px] font-medium text-ink-secondary mb-1.5">Official Email</label>
+                  <label htmlFor="login-email" className="block text-[12px] font-medium text-ink-secondary mb-1.5">Official Email</label>
                   <input
+                    id="login-email"
+                    name="email"
                     type="email"
                     required
                     autoComplete="username"
@@ -187,8 +193,10 @@ export default function LoginPage() {
                 </div>
 
                 <div>
-                  <label className="block text-[12px] font-medium text-ink-secondary mb-1.5">Password</label>
+                  <label htmlFor="login-password" className="block text-[12px] font-medium text-ink-secondary mb-1.5">Password</label>
                   <input
+                    id="login-password"
+                    name="password"
                     type="password"
                     required
                     minLength={setupRequired ? 8 : 4}

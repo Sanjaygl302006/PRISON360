@@ -48,6 +48,9 @@ export default function RecordingsPage() {
   const [notice, setNotice] = useState("");
   const [reprocessing, setReprocessing] = useState(false);
   const [asrLang, setAsrLang] = useState("en");
+  const [translateLang, setTranslateLang] = useState("en");
+  const [translating, setTranslating] = useState(false);
+  const [translations, setTranslations] = useState<Record<string, string>>({});
   const [showAddSeg, setShowAddSeg] = useState(false);
   const [segText, setSegText] = useState("");
   const [segStart, setSegStart] = useState("0");
@@ -162,6 +165,27 @@ export default function RecordingsPage() {
     }
   }
 
+  async function handleTranslateTranscript() {
+    if (!selected || selected.segments.length === 0) return;
+    setTranslating(true);
+    setNotice("");
+    try {
+      const next: Record<string, string> = {};
+      for (const seg of selected.segments) {
+        const res = await apiFetch<{ translated_text: string }>("/translate", {
+          method: "POST",
+          body: JSON.stringify({ text: seg.text, target_lang: translateLang }),
+        });
+        next[seg.id] = res.translated_text;
+      }
+      setTranslations(next);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Translation failed.");
+    } finally {
+      setTranslating(false);
+    }
+  }
+
   async function handleVerify() {
     if (!selected) return;
     const res = await apiFetch<{ verified: boolean; reason?: string; checked_at?: string }>(
@@ -266,6 +290,9 @@ export default function RecordingsPage() {
                 className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-sm focus:outline-none focus:border-obsidian"
               />
               <input
+                id="upload-zone"
+                name="zone"
+                aria-label="Facility zone"
                 type="text"
                 value={zone}
                 onChange={(e) => setZone(e.target.value)}
@@ -273,19 +300,25 @@ export default function RecordingsPage() {
                 className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-sm focus:outline-none focus:border-obsidian"
               />
               <textarea
+                id="upload-manual-transcript"
+                name="manualTranscript"
+                aria-label="Optional transcript lines"
                 value={manualTranscript}
                 onChange={(e) => setManualTranscript(e.target.value)}
                 rows={3}
                 placeholder="Optional transcript lines (one per segment) for instant threat screening."
                 className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] focus:outline-none focus:border-obsidian"
               />
-              <label className="flex items-center gap-2 text-[12.5px] text-ink-secondary cursor-pointer">
-                <input type="checkbox" checked={runAsr} onChange={(e) => setRunAsr(e.target.checked)} />
+              <label htmlFor="upload-run-asr" className="flex items-center gap-2 text-[12.5px] text-ink-secondary cursor-pointer">
+                <input id="upload-run-asr" name="runAsr" type="checkbox" checked={runAsr} onChange={(e) => setRunAsr(e.target.checked)} />
                 Run automatic speech-to-text (Whisper)
               </label>
             </div>
 
             <input
+              id="upload-audio-file"
+              name="audioFile"
+              aria-label="Audio file"
               ref={fileInputRef}
               type="file"
               accept=".wav,.mp3,.m4a,.ogg,.webm,.flac,audio/*"
@@ -297,9 +330,15 @@ export default function RecordingsPage() {
             />
 
             {uploading && (
-              <div className="space-y-1">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-medium text-ink-secondary">
+                  <span className={uploadProgress < 100 ? "text-[#064E32] font-semibold" : "text-[#138A50]"}>1. Uploading</span>
+                  <span className={uploadProgress === 100 ? "text-[#064E32] font-semibold" : ""}>2. Transcribing</span>
+                  <span className={uploadProgress === 100 ? "text-[#064E32] font-semibold" : ""}>3. Analysing</span>
+                  <span>4. Done</span>
+                </div>
                 <div className="h-1.5 bg-canvas-subtle rounded-sm overflow-hidden">
-                  <div className="h-full bg-amberx transition-all" style={{ width: `${uploadProgress}%` }} />
+                  <div className="h-full bg-[#138A50] transition-all" style={{ width: `${uploadProgress}%` }} />
                 </div>
                 <div className="text-[11.5px] text-ink-secondary text-right font-mono">{uploadProgress}%</div>
               </div>
@@ -429,6 +468,9 @@ export default function RecordingsPage() {
                     {selected.has_audio_file && (
                       <>
                         <select
+                          id="recording-asr-lang"
+                          name="asrLang"
+                          aria-label="Language for Re-run Speech-to-Text"
                           value={asrLang}
                           onChange={(e) => setAsrLang(e.target.value)}
                           className="px-2 py-1.5 text-[12px] bg-canvas border border-canvas-border rounded-sm"
@@ -437,6 +479,8 @@ export default function RecordingsPage() {
                           <option value="en">EN</option>
                           <option value="kn">KN</option>
                           <option value="hi">HI</option>
+                          <option value="ta">TA</option>
+                          <option value="te">TE</option>
                           <option value="auto">Auto</option>
                         </select>
                         <button
@@ -554,6 +598,7 @@ export default function RecordingsPage() {
                           className="text-[11px] font-mono px-2 py-0.5 rounded-sm bg-[#FCECEC] border border-critical/35 text-critical-dark hover:bg-critical/15"
                         >
                           ▶ {formatDuration(d.start_time_sec)} · {d.category_code}
+                          {d.matched_signals && d.matched_signals.length > 0 ? ` (${d.matched_signals.join(", ")})` : ""}
                         </button>
                       ))}
                     </div>
@@ -561,31 +606,58 @@ export default function RecordingsPage() {
                 </div>
               </div>
 
-              {/* Clean Transcript */}
+              {/* Clean Transcript + Translator */}
               <div className="bg-white border border-canvas-border rounded-sm">
-                <div className="px-6 py-3.5 border-b border-canvas-border flex items-center justify-between">
+                <div className="px-6 py-3.5 border-b border-canvas-border flex items-center justify-between gap-3 flex-wrap">
                   <h3 className="text-[13.5px] font-semibold text-ink">Transcript</h3>
-                  <button
-                    onClick={() => setShowAddSeg((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-secondary hover:text-ink"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Add line
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <select
+                      id="recording-translate-lang"
+                      name="translateLang"
+                      aria-label="Translate transcript language"
+                      value={translateLang}
+                      onChange={(e) => setTranslateLang(e.target.value)}
+                      className="px-2 py-1 text-[12px] bg-canvas border border-canvas-border rounded-sm"
+                    >
+                      <option value="en">English</option>
+                      <option value="kn">Kannada (ಕನ್ನಡ)</option>
+                      <option value="hi">Hindi (हिन्दी)</option>
+                      <option value="ta">Tamil (தமிழ்)</option>
+                      <option value="te">Telugu (తెలుగు)</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleTranslateTranscript}
+                      disabled={translating || selected.segments.length === 0}
+                      className="px-2.5 py-1 text-[12px] font-medium bg-[#064E32] hover:bg-[#138A50] text-white rounded-sm disabled:opacity-40"
+                    >
+                      {translating ? "Translating…" : "Translate"}
+                    </button>
+                    <button
+                      onClick={() => setShowAddSeg((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[12px] font-medium text-ink-secondary hover:text-ink ml-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add line
+                    </button>
+                  </div>
                 </div>
 
                 {showAddSeg && (
                   <form onSubmit={handleAddSegment} className="p-4 bg-canvas border-b border-canvas-border space-y-2.5">
                     <textarea
+                      id="recording-seg-text"
+                      name="segText"
+                      aria-label="Spoken line text"
                       required
                       rows={2}
                       value={segText}
                       onChange={(e) => setSegText(e.target.value)}
-                      placeholder="Paste or type spoken line (English, ಕನ್ನಡ, हिन्दी, or mixed)…"
+                      placeholder="Paste or type spoken line (English, ಕನ್ನಡ, हिन्दी, தமிழ், or mixed)…"
                       className="w-full px-3 py-2 bg-white border border-canvas-border rounded-sm text-[13px]"
                     />
                     <div className="flex items-center gap-2">
-                      <input type="number" step="0.5" min="0" value={segStart} onChange={(e) => setSegStart(e.target.value)} placeholder="Start (s)" className="w-24 px-2.5 py-1.5 bg-white border border-canvas-border rounded-sm text-[12px]" />
-                      <input type="number" step="0.5" min="0" value={segEnd} onChange={(e) => setSegEnd(e.target.value)} placeholder="End (s)" className="w-24 px-2.5 py-1.5 bg-white border border-canvas-border rounded-sm text-[12px]" />
+                      <input id="recording-seg-start" name="segStart" aria-label="Start seconds" type="number" step="0.5" min="0" value={segStart} onChange={(e) => setSegStart(e.target.value)} placeholder="Start (s)" className="w-24 px-2.5 py-1.5 bg-white border border-canvas-border rounded-sm text-[12px]" />
+                      <input id="recording-seg-end" name="segEnd" aria-label="End seconds" type="number" step="0.5" min="0" value={segEnd} onChange={(e) => setSegEnd(e.target.value)} placeholder="End (s)" className="w-24 px-2.5 py-1.5 bg-white border border-canvas-border rounded-sm text-[12px]" />
                       <button type="submit" className="ml-auto px-3.5 py-1.5 bg-obsidian text-white text-[12px] font-medium rounded-sm">
                         Analyse Line
                       </button>
@@ -632,7 +704,31 @@ export default function RecordingsPage() {
                             )}
                           </div>
                           <p className="mt-1.5 text-[14px] leading-relaxed text-ink">{seg.text}</p>
-                          {det && det.category_code !== "ROUTINE" && (
+                          {translations[seg.id] && (
+                            <p className="mt-1 text-[13px] text-[#064E32] bg-[#F7F9F7] border border-[#E2E8E3] rounded-sm px-2.5 py-1.5">
+                              {translations[seg.id]}
+                            </p>
+                          )}
+                          {det && det.matched_signals && det.matched_signals.length > 0 && (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              {det.matched_signals.map((kw) => (
+                                <span
+                                  key={kw}
+                                  className={`px-2 py-0.5 text-[11px] font-medium rounded-sm border ${
+                                    seg.is_flagged
+                                      ? "bg-white border-critical/40 text-critical"
+                                      : "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]"
+                                  }`}
+                                >
+                                  {kw}
+                                </span>
+                              ))}
+                              {!seg.is_flagged && (
+                                <span className="text-[11px] text-[#92400E]">Keyword highlight only (no alert)</span>
+                              )}
+                            </div>
+                          )}
+                          {det && seg.is_flagged && (
                             <p className="mt-1 text-[12px] text-ink-secondary">{det.explanation}</p>
                           )}
                         </div>

@@ -184,6 +184,9 @@ export default function PrisonersPage() {
         <div className="relative flex-1 min-w-[220px]">
           <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-ink-tertiary" />
           <input
+            id="prisoners-search"
+            name="search"
+            aria-label="Search prisoners"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name, Prisoner ID, reference, or block…"
@@ -192,6 +195,9 @@ export default function PrisonersPage() {
         </div>
         {prisons.length > 1 && (
           <select
+            id="prisoners-prison-filter"
+            name="prisonFilter"
+            aria-label="Filter by prison"
             value={prisonFilter}
             onChange={(e) => setPrisonFilter(e.target.value)}
             className="px-3 py-2 bg-white border border-canvas-border rounded-sm text-[13px]"
@@ -203,6 +209,9 @@ export default function PrisonersPage() {
           </select>
         )}
         <select
+          id="prisoners-status-filter"
+          name="statusFilter"
+          aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           className="px-3 py-2 bg-white border border-canvas-border rounded-sm text-[13px]"
@@ -296,19 +305,19 @@ export default function PrisonersPage() {
               <button type="button" onClick={() => setShowRegisterModal(false)} className="text-ink-secondary hover:text-ink"><X className="w-4 h-4" /></button>
             </div>
             <div className="grid sm:grid-cols-2 gap-3">
-              <input required value={rName} onChange={(e) => setRName(e.target.value)} placeholder="Full name" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
-              <input required value={rRef} onChange={(e) => setRRef(e.target.value)} placeholder="Official reference number" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] font-mono" />
-              <select required value={rPrisonId} onChange={(e) => setRPrisonId(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
+              <input id="prisoner-reg-name" name="rName" aria-label="Full name" required value={rName} onChange={(e) => setRName(e.target.value)} placeholder="Full name" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <input id="prisoner-reg-ref" name="rRef" aria-label="Official reference number" required value={rRef} onChange={(e) => setRRef(e.target.value)} placeholder="Official reference number" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] font-mono" />
+              <select id="prisoner-reg-prison" name="rPrisonId" aria-label="Prison" required value={rPrisonId} onChange={(e) => setRPrisonId(e.target.value)} className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]">
                 {prisons.map((p) => (
                   <option key={p.id} value={p.id}>{p.name} ({p.code})</option>
                 ))}
               </select>
-              <input value={rBlock} onChange={(e) => setRBlock(e.target.value)} placeholder="Block / Ward" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <input id="prisoner-reg-block" name="rBlock" aria-label="Block or Ward" value={rBlock} onChange={(e) => setRBlock(e.target.value)} placeholder="Block / Ward" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
               <div className="sm:col-span-2">
-                <label className="block text-[11.5px] text-ink-secondary mb-1">Admission Date (optional)</label>
-                <input type="date" value={rAdmission} onChange={(e) => setRAdmission(e.target.value)} className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+                <label htmlFor="prisoner-reg-admission" className="block text-[11.5px] text-ink-secondary mb-1">Admission Date (optional)</label>
+                <input id="prisoner-reg-admission" name="rAdmission" type="date" value={rAdmission} onChange={(e) => setRAdmission(e.target.value)} className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
               </div>
-              <textarea value={rNotes} onChange={(e) => setRNotes(e.target.value)} rows={2} placeholder="Administrative notes (avoid unnecessary personal data)" className="sm:col-span-2 px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <textarea id="prisoner-reg-notes" name="rNotes" aria-label="Administrative notes" value={rNotes} onChange={(e) => setRNotes(e.target.value)} rows={2} placeholder="Administrative notes (avoid unnecessary personal data)" className="sm:col-span-2 px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" onClick={() => setShowRegisterModal(false)} className="px-3.5 py-2 text-[13px] border border-canvas-border rounded-sm">Cancel</button>
@@ -344,10 +353,10 @@ export default function PrisonersPage() {
             <form onSubmit={handleCreatePrison} className="space-y-3 pt-2 border-t border-canvas-border">
               <div className="text-[12px] font-semibold uppercase tracking-wider text-ink-secondary">Register New Prison</div>
               <div className="grid sm:grid-cols-2 gap-3">
-                <input required value={pCode} onChange={(e) => setPCode(e.target.value)} placeholder="Code (e.g. KP-BLR)" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] font-mono" />
-                <input required value={pName} onChange={(e) => setPName(e.target.value)} placeholder="Official prison name" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+                <input id="prison-create-code" name="pCode" aria-label="Prison code" required value={pCode} onChange={(e) => setPCode(e.target.value)} placeholder="Code (e.g. KP-BLR)" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] font-mono" />
+                <input id="prison-create-name" name="pName" aria-label="Official prison name" required value={pName} onChange={(e) => setPName(e.target.value)} placeholder="Official prison name" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
               </div>
-              <input value={pLocation} onChange={(e) => setPLocation(e.target.value)} placeholder="City / District location" className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+              <input id="prison-create-location" name="pLocation" aria-label="City or District location" value={pLocation} onChange={(e) => setPLocation(e.target.value)} placeholder="City / District location" className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setShowPrisonModal(false)} className="px-3.5 py-2 text-[13px] border border-canvas-border rounded-sm">Close</button>
                 <button type="submit" className="px-4 py-2 bg-obsidian text-white text-[13px] font-medium rounded-sm">Add Prison</button>
