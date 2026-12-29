@@ -47,7 +47,7 @@ class Settings(BaseSettings):
 
     # AI / Speech Recognition
     asr_provider: str = "auto"  # auto | faster_whisper | unavailable
-    whisper_model_size: str = "tiny"
+    whisper_model_size: str = "base"
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
 

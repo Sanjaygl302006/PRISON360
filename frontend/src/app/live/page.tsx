@@ -29,6 +29,7 @@ export default function LiveMonitoringPage() {
   const [selectedSourceId, setSelectedSourceId] = useState("");
   const [consentConfirmed, setConsentConfirmed] = useState(false);
   const [speechLang, setSpeechLang] = useState("en");
+  const [chunkSeconds, setChunkSeconds] = useState(30);
   const [state, setState] = useState<StreamState>("DISCONNECTED");
   const [statusMessage, setStatusMessage] = useState("No live audio source connected. Confirm consent and click Connect Mic.");
   const [session, setSession] = useState<LiveSession | null>(null);
@@ -58,10 +59,15 @@ export default function LiveMonitoringPage() {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const langRef = useRef("en");
+  const chunkSecondsRef = useRef(30);
 
   useEffect(() => {
     langRef.current = speechLang;
   }, [speechLang]);
+
+  useEffect(() => {
+    chunkSecondsRef.current = chunkSeconds;
+  }, [chunkSeconds]);
 
   useEffect(() => {
     apiFetch<AudioSource[]>("/admin/sources")
@@ -211,7 +217,7 @@ export default function LiveMonitoringPage() {
     rec.start();
     chunkTimerRef.current = setTimeout(() => {
       if (rec.state !== "inactive") rec.stop();
-    }, CHUNK_INTERVAL_MS);
+    }, chunkSecondsRef.current * 1000);
   }
 
   async function startMonitoring() {
@@ -272,7 +278,7 @@ export default function LiveMonitoringPage() {
       }, 1000);
 
       setState("RECEIVING");
-      setStatusMessage("Listening live — transcribing every 8 seconds so sentences stay complete…");
+      setStatusMessage(`Listening live — transcribing every ${chunkSecondsRef.current}s for full sentence context…`);
       recordNextChunk(mediaStream, liveSession.id);
     } catch (err) {
       isRunningRef.current = false;
@@ -315,6 +321,7 @@ export default function LiveMonitoringPage() {
           form.append("title", `Live Session ${activeSession.session_code}`);
           form.append("facility_zone", "Live Monitoring");
           form.append("consent_status", "CONSENTED_LIVE_CAPTURE");
+          form.append("language", langRef.current);
           form.append("run_asr", lines.length === 0 ? "true" : "false");
           if (lines.length > 0) {
             form.append("manual_transcript", lines.join("\n"));
@@ -424,10 +431,26 @@ export default function LiveMonitoringPage() {
                 disabled={isRunning}
                 className="w-full px-2.5 py-2 bg-canvas-subtle border border-canvas-border rounded-sm text-[12.5px]"
               >
-                <option value="en">English (Best on Whisper-tiny)</option>
+                <option value="en">English (Whisper-base)</option>
                 <option value="hi">Hindi (हिन्दी)</option>
                 <option value="kn">Kannada (ಕನ್ನಡ)</option>
                 <option value="auto">Auto-detect</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] uppercase tracking-wider text-ink-tertiary mb-1.5">
+                Context Window
+              </label>
+              <select
+                value={chunkSeconds}
+                onChange={(e) => setChunkSeconds(Number(e.target.value))}
+                disabled={isRunning}
+                className="w-full px-2.5 py-2 bg-canvas-subtle border border-canvas-border rounded-sm text-[12.5px]"
+              >
+                <option value={15}>15 seconds</option>
+                <option value={30}>30 seconds (Recommended)</option>
+                <option value={60}>60 seconds</option>
               </select>
             </div>
 
@@ -475,7 +498,7 @@ export default function LiveMonitoringPage() {
         <section className="lg:col-span-6 bg-white border border-canvas-border rounded-sm flex flex-col">
           <div className="p-4 border-b border-canvas-border space-y-3">
             <canvas ref={canvasRef} width={540} height={80} className="w-full h-[80px] bg-[#FAF6E6] border border-canvas-border rounded-sm" />
-            <div className="flex items-center justify-between gap-3 text-[11.5px] text-ink-secondary">
+            <div className="flex items-center justify-between gap-3 pt-1 text-[11.5px] leading-normal text-ink-secondary">
               <span className="flex items-center gap-1.5 truncate">
                 <Radio className={`w-3.5 h-3.5 shrink-0 ${isRunning ? "text-success" : "text-ink-tertiary"}`} />
                 <span className="truncate">{statusMessage}</span>
@@ -502,8 +525,8 @@ export default function LiveMonitoringPage() {
             {segments.length === 0 ? (
               <EmptyState
                 icon={ShieldCheck}
-                title={isRunning ? "Listening — speak normally (8s sentence window)" : "No live transcript active"}
-                description="Audio chunks are sent directly to your local backend Whisper engine (no cloud browser speech API required — works in Brave)."
+                title={isRunning ? `Listening — ${chunkSeconds}s context window` : "No live transcript active"}
+                description={`Speak naturally — audio transcribes every ${chunkSeconds}s locally via Whisper-base so full multi-sentence context is preserved.`}
               />
             ) : (
               segments.map(({ seg, det }) => (

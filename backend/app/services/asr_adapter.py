@@ -176,6 +176,11 @@ class FasterWhisperAdapter(BaseASRAdapter):
             }
             if language and language not in ("auto", "und"):
                 kwargs["language"] = language
+                # Guide decoder toward the target Unicode script (prevents Urdu/Tamil script drift)
+                if language == "kn":
+                    kwargs["initial_prompt"] = "ಇದು ಕನ್ನಡ ಭಾಷೆಯ ಸಂಭಾಷಣೆ. ನಮಸ್ಕಾರ, ನಾಳೆ ಮನೆಗೆ ಬನ್ನಿ."
+                elif language == "hi":
+                    kwargs["initial_prompt"] = "यह हिंदी भाषा की बातचीत है। नमस्ते, कल आइए।"
             segments_iter, info = model.transcribe(str(target_path), **kwargs)
             segments: List[ASRSegment] = []
             for seg in segments_iter:

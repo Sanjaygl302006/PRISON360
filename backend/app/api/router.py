@@ -484,6 +484,7 @@ async def upload_recording(
     consent_status: str = Form("AUTHORISED_RECORDING"),
     manual_transcript: str = Form(""),
     run_asr: bool = Form(True),
+    language: str = Form("auto"),
     current_user: User = Depends(require_permissions("recordings:upload")),
     db: Session = Depends(get_db),
 ):
@@ -558,7 +559,8 @@ async def upload_recording(
         rec.processing_note = f"Analyzed {len(lines)} submitted transcript segment(s) with contextual classifier."
         rec.analyzed_at = datetime.now(timezone.utc)
     elif run_asr:
-        asr_result = get_asr_adapter().transcribe_file(saved_path)
+        lang_arg = None if language in ("auto", "", "und") else language.split("-")[0]
+        asr_result = get_asr_adapter().transcribe_file(saved_path, language=lang_arg)
         rec.asr_engine_used = asr_result.engine
         rec.processing_note = asr_result.note
         if asr_result.status == "COMPLETED" and asr_result.segments:
@@ -676,6 +678,7 @@ def stream_recording_audio(
 async def reprocess_recording_asr(
     recording_id: str,
     request: Request,
+    language: Optional[str] = Query(default=None),
     current_user: User = Depends(require_permissions("recordings:upload")),
     db: Session = Depends(get_db),
 ):
@@ -693,7 +696,8 @@ async def reprocess_recording_asr(
         raise HTTPException(status_code=404, detail="Audio file not found in protected storage vault.")
 
     saved_path = storage.get_path(rec.storage_key)
-    asr_result = get_asr_adapter().transcribe_file(saved_path)
+    lang_arg = None if (not language or language in ("auto", "und")) else language.split("-")[0]
+    asr_result = get_asr_adapter().transcribe_file(saved_path, language=lang_arg)
     rec.asr_engine_used = asr_result.engine
     rec.processing_note = asr_result.note
 

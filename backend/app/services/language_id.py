@@ -16,6 +16,7 @@ LANGUAGE_LABELS: Dict[str, str] = {
     "en": "English",
     "kn": "Kannada (ಕನ್ನಡ)",
     "hi": "Hindi (हिन्दी)",
+    "ta": "Tamil (தமிழ்)",
     "kn-en": "Mixed Kannada–English",
     "hi-en": "Mixed Hindi–English",
     "kn-hi": "Mixed Kannada–Hindi",
@@ -63,6 +64,7 @@ def identify_segment_language(text: str) -> LanguageResult:
 
     kn_chars = 0
     hi_chars = 0
+    ta_chars = 0
     latin_chars = 0
 
     for ch in cleaned:
@@ -71,12 +73,17 @@ def identify_segment_language(text: str) -> LanguageResult:
             kn_chars += 1
         elif 0x0900 <= cp <= 0x097F:
             hi_chars += 1
+        elif 0x0B80 <= cp <= 0x0BFF:
+            ta_chars += 1
         elif ("A" <= ch <= "Z") or ("a" <= ch <= "z"):
             latin_chars += 1
 
-    total_alpha = kn_chars + hi_chars + latin_chars
+    total_alpha = kn_chars + hi_chars + ta_chars + latin_chars
     if total_alpha == 0:
         return LanguageResult("und", LANGUAGE_LABELS["und"], 0.0, {})
+
+    if ta_chars > 0 and (ta_chars / total_alpha) >= 0.20:
+        return LanguageResult("ta", LANGUAGE_LABELS["ta"], 0.88, {"tamil_script": round(ta_chars / total_alpha, 3)})
 
     script_breakdown = {
         "kannada_script": round(kn_chars / total_alpha, 3),
