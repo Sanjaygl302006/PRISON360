@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     sarvam_api_key: Optional[str] = None
     sarvam_api_url: str = "https://api.sarvam.ai/speech-to-text"
     sarvam_model: str = "saaras:v4"
-    sarvam_mode: str = "transcribe"  # transcribe | codemix | verbatim (never automatic translate)
+    sarvam_mode: str = "codemix"  # codemix | transcribe | verbatim (never automatic translate)
     sarvam_timeout_seconds: float = 45.0
     sarvam_chunk_seconds: float = 28.0  # Sarvam REST API limit is 30s per request
     sarvam_fallback_to_local: bool = True
