@@ -5,15 +5,15 @@
 :root {
   --font-inter: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-manrope: "Manrope", "Inter", system-ui, sans-serif;
-  --surface-bg: #ffffff;
+  --surface-bg: #f6f5ef;
   --surface-panel: #ffffff;
   --surface-elevated: #faf6e6;
-  --surface-border: #e2dcc5;
-  --text-primary: #1d2418;
-  --text-secondary: #525e49;
-  --text-muted: #737f69;
-  --olive: #4a5d3f;
-  --olive-deep: #36462e;
+  --surface-border: #e2dfd2;
+  --text-primary: #17231b;
+  --text-secondary: #4e5d52;
+  --text-muted: #728075;
+  --olive: #173826;
+  --olive-deep: #10281b;
   --sand: #faf3d6;
 }
 

@@ -1,12 +1,15 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
-  BarChart3,
   Bell,
+  CalendarCheck,
+  CheckCheck,
+  ClipboardList,
+  Database,
   ChevronRight,
   ClipboardCheck,
   FileAudio,
@@ -15,28 +18,36 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Radio,
-  ScrollText,
-  Settings,
-  Shield,
-  ShieldAlert,
-  Sparkles,
-  Users,
+  User,
+  UserCheck,
   X,
 } from "lucide-react";
+import { apiFetch, WS_BASE } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 interface NavItem {
   href: string;
   label: string;
   icon: React.ElementType;
-  group: "Operations" | "Intelligence" | "Governance";
-  permission?: string;
+  roles?: string[];
+}
+
+interface NotificationItem {
+  id: string;
+  user_id: string;
+  assignment_id?: string | null;
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
+  { href: "/visits", label: "Visit Dashboard", icon: CalendarCheck, roles: ["SUPER_ADMIN", "ADMIN"] },
+  { href: "/visits/allot", label: "Book Visit (Allotment)", icon: ClipboardList, roles: ["SUPER_ADMIN", "ADMIN"] },
+  { href: "/visits/records", label: "Records & Shifts", icon: Database, roles: ["SUPER_ADMIN", "ADMIN"] },
+  { href: "/", label: "Operations Overview", icon: LayoutDashboard, roles: ["SUPER_ADMIN", "ADMIN"] },
+  { href: "/constable", label: "My Visit Assignments", icon: UserCheck, roles: ["CONSTABLE"] },
   { href: "/", label: "Overview", icon: LayoutDashboard, group: "Operations" },
   { href: "/live", label: "Live Monitoring", icon: Radio, group: "Operations", permission: "live:monitor" },
   { href: "/recordings", label: "Recorded Audio", icon: FileAudio, group: "Operations", permission: "recordings:view" },
@@ -52,223 +63,426 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/audit-logs", label: "Audit Logs", icon: ScrollText, group: "Governance", permission: "audit:view" },
 ];
 
-const GROUP_ORDER: Array<NavItem["group"]> = ["Operations", "Intelligence", "Governance"];
-
-function routeBreadcrumb(pathname: string): string[] {
-  if (pathname === "/") return ["Overview"];
-  const parts = pathname.split("/").filter(Boolean);
-  return parts.map((seg) => {
-    const found = NAV_ITEMS.find((n) => n.href === `/${seg}`);
-    if (found) return found.label;
-    return seg.length > 20 ? "Record Detail" : seg.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  });
-}
-
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout, loading, hasPermission } = useAuth();
+  const { user, token, loading, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
 
-  const visibleItems = useMemo(
-    () => NAV_ITEMS.filter((item) => !item.permission || hasPermission(item.permission)),
-    [hasPermission]
-  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [toast, setToast] = useState<NotificationItem | null>(null);
+  const [pushPerm, setPushPerm] = useState<string>("unsupported");
+  const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const initialLoadedRef = useRef(false);
 
-  const crumbs = useMemo(() => routeBreadcrumb(pathname), [pathname]);
+  const triggerPopup = useCallback((incoming: NotificationItem) => {
+    setToast(incoming);
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      try {
+        navigator.vibrate([200, 100, 200]);
+      } catch {
+        // ignore
+      }
+    }
+    if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+      if (swRegRef.current) {
+        swRegRef.current
+          .showNotification(incoming.title, {
+            body: incoming.message,
+            icon: "/images/karnataka-emblem.png",
+            badge: "/images/karnataka-emblem.png",
+          })
+          .catch(() => {});
+      } else {
+        new Notification(incoming.title, { body: incoming.message, icon: "/images/karnataka-emblem.png" });
+      }
+    }
+    setTimeout(() => {
+      setToast((curr) => (curr?.id === incoming.id ? null : curr));
+    }, 7000);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if ("Notification" in window) {
+      setPushPerm(Notification.permission);
+    }
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .register("/sw.js")
+        .then((reg) => {
+          swRegRef.current = reg;
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  async function enableBrowserPush() {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    const perm = await Notification.requestPermission();
+    setPushPerm(perm);
+  }
+
+  const loadNotifications = useCallback(() => {
+    if (!token) return;
+    apiFetch<NotificationItem[]>("/notifications")
+      .then((list) => {
+        const items = Array.isArray(list) ? list : [];
+        setNotifications(items);
+        if (!initialLoadedRef.current) {
+          initialLoadedRef.current = true;
+          items.forEach((n) => seenIdsRef.current.add(n.id));
+          const latestUnread = items.find((n) => !n.is_read);
+          if (latestUnread) triggerPopup(latestUnread);
+        } else {
+          const newlyArrived = items.filter((n) => !n.is_read && !seenIdsRef.current.has(n.id));
+          items.forEach((n) => seenIdsRef.current.add(n.id));
+          if (newlyArrived.length > 0) triggerPopup(newlyArrived[0]);
+        }
+      })
+      .catch(() => {});
+  }, [token, triggerPopup]);
+
+  useEffect(() => {
+    if (!loading && !user && pathname !== "/login") {
+      router.replace("/login");
+    } else if (!loading && user && pathname === "/") {
+      const role = (user.role?.code || "").toUpperCase();
+      if (role === "CONSTABLE") router.replace("/constable");
+    }
+  }, [loading, user, pathname, router]);
+
+  // Initial fetch + auto-reconnecting WebSocket for live notifications
+  useEffect(() => {
+    if (!token || !user) return;
+    loadNotifications();
+
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let closedByCleanup = false;
+
+    const connect = () => {
+      if (closedByCleanup) return;
+      ws = new WebSocket(`${WS_BASE}/ws/notifications?token=${encodeURIComponent(token)}`);
+      ws.onopen = () => {
+        reconnectAttemptRef.current = 0;
+        loadNotifications();
+      };
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data?.type === "notification" && data.notification) {
+            const incoming: NotificationItem = data.notification;
+            seenIdsRef.current.add(incoming.id);
+            setNotifications((prev) => {
+              if (prev.some((n) => n.id === incoming.id)) return prev;
+              return [incoming, ...prev];
+            });
+            triggerPopup(incoming);
+          }
+        } catch {
+          // ignore malformed messages
+        }
+      };
+      ws.onclose = () => {
+        if (closedByCleanup) return;
+        const delay = Math.min(1000 * Math.pow(2, reconnectAttemptRef.current), 10000);
+        reconnectAttemptRef.current += 1;
+        reconnectTimer = setTimeout(connect, delay);
+      };
+    };
+
+    connect();
+    const pollTimer = setInterval(loadNotifications, 5000);
+    return () => {
+      closedByCleanup = true;
+      clearInterval(pollTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (ws) ws.close();
+    };
+  }, [token, user, loadNotifications]);
 
   if (pathname === "/login") {
     return <>{children}</>;
   }
 
-  if (loading) {
+  if (loading || !user) {
     return (
-      <div className="min-h-screen bg-canvas flex items-center justify-center">
-        <div className="flex items-center gap-3 text-sm text-ink-secondary">
-          <Activity className="w-4 h-4 animate-pulse text-amberx" />
-          Initialising PRISON360 console…
+      <div className="min-h-screen bg-[#F6F5EF] flex items-center justify-center">
+        <div className="flex items-center gap-2.5 text-sm text-[#153523] font-medium">
+          <Activity className="w-4 h-4 animate-pulse" />
+          Loading PRISON360…
         </div>
       </div>
     );
   }
 
-  if (!user) {
-    if (typeof window !== "undefined") {
-      router.replace("/login");
+  const roleCode = (user.role?.code || "").toUpperCase();
+  const visibleItems = NAV_ITEMS.filter(
+    (item) => !item.roles || item.roles.includes(roleCode)
+  );
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+
+  async function markRead(id: string) {
+    try {
+      await apiFetch(`/notifications/${id}/read`, { method: "POST" });
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+    } catch {
+      // ignore
     }
-    return null;
   }
 
-  const sidebarContent = (isMobile = false) => {
-    const isNarrow = !isMobile && collapsed;
-    return (
-      <div className="flex flex-col h-full bg-white border-r border-canvas-border text-ink">
-        {/* Brand */}
-        <div className={`h-14 border-b border-canvas-border flex items-center ${isNarrow ? "justify-center px-2" : "justify-between px-4"}`}>
-          <Link href="/" className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 bg-[#FAF6E6] border border-[#E2DCC5] flex items-center justify-center rounded-sm shrink-0">
-              <Shield className="w-4 h-4 text-[#4A5D3F]" />
+  async function markAllRead() {
+    try {
+      await apiFetch("/notifications/read-all", { method: "POST" });
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    } catch {
+      // ignore
+    }
+  }
+
+  const sidebarContent = () => (
+    <div className="flex flex-col h-full bg-[#0F2418] text-[#E6ECE7] border-r border-[#1F3D2B] select-none">
+      <nav className="flex-1 overflow-y-auto px-2.5 py-4 space-y-1" aria-label="Primary navigation">
+        {visibleItems.map((item) => {
+          const Icon = item.icon;
+          const isActive =
+            item.href === "/"
+              ? pathname === "/"
+              : item.href === "/visits"
+                ? pathname === "/visits"
+                : pathname.startsWith(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={() => setMobileOpen(false)}
+              className={`flex items-center gap-2.5 px-3 py-2.5 text-[13px] rounded transition-colors ${
+                isActive
+                  ? "bg-[#244934] text-white font-semibold border-l-2 border-[#E5B84B]"
+                  : "text-[#D4E0D7] hover:bg-[#173323] hover:text-white border-l-2 border-transparent"
+              }`}
+            >
+              <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#E5B84B]" : "text-[#9FC0AA]"}`} />
+              <span className="truncate">{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      {/* Bottom Karnataka Prisons Watchtower Graphic */}
+      <div className="mt-auto border-t border-[#1D3B29] bg-[#0B1C12] relative overflow-hidden">
+        <div className="relative">
+          <img
+            src="/images/sidebar-watchtower.png"
+            alt="Karnataka Prisons Watchtower"
+            className="w-full h-24 object-cover object-top block"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0F2418]/40 via-transparent to-[#0B1C12]" />
+        </div>
+        <div className="px-4 pb-3.5 -mt-2 relative z-10 text-center">
+          <div className="font-display text-[14px] font-bold text-white tracking-tight">
+            Karnataka Prisons
+          </div>
+          <div className="text-[10.5px] text-[#9BB2A2] tracking-wide mt-0.5">
+            Security | Reform | Rehabilitation
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F6F5EF] text-ink">
+      {/* Top Karnataka Prisons Header */}
+      <header className="h-16 bg-[#0F2619] text-white border-b border-[#244A34] sticky top-0 z-40 px-4 sm:px-6 flex items-center justify-between gap-4">
+        <div className="hidden md:block absolute right-48 top-0 h-full w-[520px] pointer-events-none select-none overflow-hidden">
+          <img
+            src="/images/header-prison-bg.png"
+            alt=""
+            className="w-full h-full object-cover object-center opacity-85"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0F2619] via-[#0F2619]/25 to-[#0F2619]" />
+        </div>
+
+        <div className="flex items-center gap-3.5 min-w-0 relative z-10">
+          <button
+            onClick={() => setMobileOpen(true)}
+            className="lg:hidden p-1.5 text-[#D4E0D7] hover:text-white border border-[#2C553D] rounded"
+            aria-label="Open navigation"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+
+          <Link href={roleCode === "CONSTABLE" ? "/constable" : "/visits"} className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/images/karnataka-emblem.png"
+              alt="Government of Karnataka"
+              className="w-11 h-9 object-contain shrink-0"
+            />
+            <div className="hidden sm:block leading-tight">
+              <div className="text-[13px] font-semibold text-white tracking-tight">
+                Government of Karnataka
+              </div>
+              <div className="text-[11px] text-[#B7C9BD]">Home Department – Prisons</div>
             </div>
-            {!isNarrow && (
-              <div className="min-w-0">
-                <div className="font-display text-[15px] font-bold tracking-tight text-[#36462E] leading-none">
-                  PRISON<span className="text-[#647A56]">360</span>
+          </Link>
+
+          <div className="hidden sm:block h-8 w-px bg-[#2D543D] mx-1" />
+
+          <div className="min-w-0">
+            <div className="font-display text-[20px] font-extrabold tracking-tight leading-none">
+              <span className="text-white">PRISON</span>
+              <span className="text-[#E5B84B]">360</span>
+            </div>
+            <div className="text-[11px] text-[#C5D5CA] truncate mt-0.5 hidden md:block">
+              Visit &amp; Constable Allotment Platform
+            </div>
+          </div>
+        </div>
+
+        {/* Right Header Controls */}
+        <div className="flex items-center gap-3 shrink-0 relative z-20">
+          {/* Notification Bell + Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setNotifOpen((o) => !o)}
+              className="relative p-2 text-[#DCE7DF] hover:text-white hover:bg-[#1E442E] rounded-full transition-colors"
+              title="Notifications"
+              aria-label="Notifications"
+            >
+              <Bell className="w-5 h-5" />
+              {unreadCount > 0 && (
+                <span className="absolute top-1 right-1 min-w-4 h-4 px-1 text-[10px] font-bold bg-[#C63838] text-white rounded-full flex items-center justify-center leading-none tabular-nums">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white text-[#17231B] border border-[#DCD8C8] rounded-lg shadow-xl z-50 overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#153523] text-white flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-semibold">Notifications ({unreadCount} unread)</span>
+                  <div className="flex items-center gap-2">
+                    {pushPerm === "default" && (
+                      <button
+                        type="button"
+                        onClick={enableBrowserPush}
+                        className="px-2 py-0.5 text-[10.5px] font-semibold bg-[#E5B84B] text-[#0F2619] rounded"
+                      >
+                        Enable Push
+                      </button>
+                    )}
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={markAllRead}
+                        className="text-[11.5px] text-[#E5B84B] hover:underline inline-flex items-center gap-1"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" /> Mark all read
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="text-[9.5px] uppercase tracking-[0.14em] text-ink-tertiary mt-1 truncate">
-                  Voice Intelligence
+                <div className="max-h-80 overflow-y-auto divide-y divide-[#ECE9DC]">
+                  {notifications.length === 0 ? (
+                    <div className="p-5 text-center text-[12.5px] text-[#5B6B5E]">
+                      No notifications yet.
+                    </div>
+                  ) : (
+                    notifications.map((n) => (
+                      <div
+                        key={n.id}
+                        className={`p-3 text-[12.5px] ${n.is_read ? "bg-white" : "bg-[#FAF6E6]"}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-semibold text-[#14291D]">{n.title}</div>
+                          {!n.is_read && (
+                            <button
+                              type="button"
+                              onClick={() => markRead(n.id)}
+                              className="text-[11px] font-semibold text-[#184029] hover:underline shrink-0"
+                            >
+                              Mark read
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[#4C5D52] mt-1 leading-snug">{n.message}</p>
+                        <div className="text-[10.5px] text-[#728075] mt-1">
+                          {new Date(n.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             )}
-          </Link>
-          {!isMobile && !isNarrow && (
+          </div>
+
+          <div className="flex items-center gap-2.5 pl-3 border-l border-[#2B513B]">
+            <div className="w-8 h-8 rounded-full bg-[#244934] border border-[#4C775D] flex items-center justify-center text-[#E6ECE7]">
+              <User className="w-4 h-4" />
+            </div>
+            <div className="hidden sm:block leading-tight">
+              <div className="text-[12.5px] font-semibold text-white">{user.full_name}</div>
+              <div className="text-[10.5px] text-[#B5C8BB]">{roleCode}</div>
+            </div>
             <button
-              onClick={() => setCollapsed(true)}
-              className="p-1 text-ink-tertiary hover:text-ink rounded-sm"
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
+              type="button"
+              onClick={() => {
+                logout();
+                router.replace("/login");
+              }}
+              title="Sign out"
+              aria-label="Sign out"
+              className="p-1.5 text-[#C5D5CA] hover:text-white hover:bg-[#1E442E] rounded transition-colors"
             >
-              <PanelLeftClose className="w-4 h-4" />
+              <LogOut className="w-4 h-4" />
             </button>
-          )}
+          </div>
         </div>
+      </header>
 
-        {/* Navigation Groups */}
-        <nav className="flex-1 overflow-y-auto px-2.5 py-4 space-y-5" aria-label="Primary navigation">
-          {GROUP_ORDER.map((group) => {
-            const items = visibleItems.filter((i) => i.group === group);
-            if (items.length === 0) return null;
-            return (
-              <div key={group}>
-                {!isNarrow && (
-                  <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-tertiary">
-                    {group}
-                  </div>
-                )}
-                <div className="space-y-0.5">
-                  {items.map((item) => {
-                    const isActive = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-                    const Icon = item.icon;
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        onClick={() => setMobileOpen(false)}
-                        title={isNarrow ? item.label : undefined}
-                        className={`flex items-center ${isNarrow ? "justify-center px-2" : "gap-2.5 px-2.5"} py-2 text-[13px] rounded-sm transition-colors ${
-                          isActive
-                            ? "bg-[#FAF6E6] text-[#36462E] font-semibold border-l-2 border-[#4A5D3F]"
-                            : "text-[#525E49] hover:bg-[#FAF6E6]/60 hover:text-[#1D2418] border-l-2 border-transparent"
-                        }`}
-                      >
-                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#4A5D3F]" : "text-[#7D8873]"}`} />
-                        {!isNarrow && <span className="truncate">{item.label}</span>}
-                      </Link>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </nav>
+      {/* Live Toast Popup */}
+      {toast && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm bg-[#153523] text-white border border-[#E5B84B] rounded-lg shadow-2xl p-4">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 text-[13px] font-bold text-[#E5B84B]">
+              <Bell className="w-4 h-4 shrink-0" />
+              <span>{toast.title}</span>
+            </div>
+            <button type="button" onClick={() => setToast(null)} className="text-[#C5D5CA] hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-[12.5px] text-[#E6ECE7] mt-1.5 leading-snug">{toast.message}</p>
+        </div>
+      )}
 
-        {/* Expand button when collapsed */}
-        {isNarrow && (
-          <div className="px-2 pb-2 flex justify-center">
+      <div className="flex-1 flex min-w-0">
+        <aside className="hidden lg:block w-[248px] shrink-0 sticky top-16 h-[calc(100vh-4rem)] z-30">
+          {sidebarContent()}
+        </aside>
+
+        {mobileOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <div className="w-[252px] h-full shadow-2xl relative z-10">{sidebarContent()}</div>
+            <div className="flex-1 bg-black/60" onClick={() => setMobileOpen(false)} />
             <button
-              onClick={() => setCollapsed(false)}
-              className="p-2 text-ink-tertiary hover:text-ink rounded-sm"
-              title="Expand sidebar"
-              aria-label="Expand sidebar"
+              onClick={() => setMobileOpen(false)}
+              className="fixed top-3 right-3 z-20 p-2 bg-[#0F2418] border border-[#2C553D] text-white rounded"
+              aria-label="Close navigation"
             >
-              <PanelLeftOpen className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
         )}
 
-        {/* Session Footer */}
-        <div className={`border-t border-canvas-border p-3 flex items-center ${isNarrow ? "justify-center" : "justify-between gap-2"}`}>
-          {!isNarrow && (
-            <div className="min-w-0">
-              <div className="text-[12.5px] font-medium text-ink truncate">{user.full_name}</div>
-              <div className="text-[10.5px] text-ink-tertiary font-mono truncate">
-                {user.role.code}
-              </div>
-            </div>
-          )}
-          <button
-            onClick={() => {
-              logout();
-              router.push("/login");
-            }}
-            title="Sign out"
-            aria-label="Sign out"
-            className="p-1.5 text-ink-tertiary hover:text-critical-dark hover:bg-canvas-subtle rounded-sm transition-colors shrink-0"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <div className="min-h-screen flex bg-canvas text-ink">
-      {/* Desktop persistent collapsible sidebar */}
-      <aside className={`hidden lg:block fixed inset-y-0 left-0 z-30 transition-all duration-200 ${collapsed ? "w-[64px]" : "w-[238px]"}`}>
-        {sidebarContent(false)}
-      </aside>
-
-      {/* Mobile drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="w-[248px] h-full shadow-2xl relative z-10">{sidebarContent(true)}</div>
-          <div className="flex-1 bg-black/70" onClick={() => setMobileOpen(false)} />
-          <button
-            onClick={() => setMobileOpen(false)}
-            className="fixed top-3 right-3 z-20 p-2 bg-canvas-surface border border-canvas-border text-ink rounded-sm"
-            aria-label="Close navigation"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-      )}
-
-      {/* Main Content */}
-      <div className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${collapsed ? "lg:pl-[64px]" : "lg:pl-[238px]"}`}>
-        {/* Top institutional breadcrumb & facility bar */}
-        <header className="h-14 bg-canvas-surface border-b border-canvas-border sticky top-0 z-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-1.5 text-ink-secondary hover:text-ink border border-canvas-border rounded-sm"
-              aria-label="Open navigation"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[12.5px] min-w-0 truncate">
-              <span className="text-ink-tertiary hidden sm:inline">PRISON360</span>
-              {crumbs.map((c, idx) => (
-                <React.Fragment key={`${c}-${idx}`}>
-                  <ChevronRight className="w-3.5 h-3.5 text-ink-tertiary shrink-0 hidden sm:inline" />
-                  <span className={idx === crumbs.length - 1 ? "font-medium text-ink truncate" : "text-ink-secondary truncate"}>
-                    {c}
-                  </span>
-                </React.Fragment>
-              ))}
-            </nav>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-1 bg-canvas-subtle border border-canvas-border rounded-sm text-ink-secondary">
-              {user.facility || "Global Scope"}
-            </span>
-            <span className="hidden sm:inline text-[11px] text-amberx font-medium tracking-wide">
-              Human Verification Required
-            </span>
-          </div>
-        </header>
-
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-7 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-7 py-5 max-w-[1480px] w-full mx-auto">
           {children}
         </main>
       </div>

@@ -119,6 +119,12 @@ ROLE_DEFINITIONS = [
             "annotations:view",
         ],
     },
+    {
+        "code": "CONSTABLE",
+        "name": "Prison Constable",
+        "description": "View and update own assigned prisoner visit escorts and receive live assignment notifications.",
+        "permissions": ["visits:own", "notifications:own"],
+    },
 ]
 
 CATEGORY_DEFINITIONS = [
