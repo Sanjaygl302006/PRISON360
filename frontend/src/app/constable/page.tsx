@@ -84,15 +84,15 @@ export default function ConstableDashboardPage() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"active" | "completed" | "notifications">("active");
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (includeNotifs = true) => {
     setLoading(true);
     try {
       const [list, notifList] = await Promise.all([
         apiFetch<ConstableAssignment[]>("/constable/assignments"),
-        apiFetch<NotificationItem[]>("/notifications").catch(() => []),
+        includeNotifs ? apiFetch<NotificationItem[]>("/notifications").catch(() => []) : Promise.resolve(null),
       ]);
       setItems(list);
-      setNotifs(notifList);
+      if (notifList !== null) setNotifs(notifList);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load your assignments.");
@@ -102,8 +102,12 @@ export default function ConstableDashboardPage() {
   }, []);
 
   useEffect(() => {
-    loadAll();
-    const timer = setInterval(loadAll, 10000);
+    loadAll(true);
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        loadAll(false);
+      }
+    }, 30000);
     return () => clearInterval(timer);
   }, [loadAll]);
 
@@ -163,7 +167,7 @@ export default function ConstableDashboardPage() {
         </div>
         <button
           type="button"
-          onClick={loadAll}
+          onClick={() => void loadAll(true)}
           className="p-2 bg-[#244934] hover:bg-[#2F5D43] rounded-md text-white shrink-0"
           aria-label="Refresh"
         >

@@ -321,6 +321,9 @@ export default function VisitRecordsPage() {
         <div className="relative w-full lg:w-72">
           <Search className="w-4 h-4 text-[#66766B] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
+            id="records-search"
+            name="search"
+            aria-label="Search records"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -522,33 +525,33 @@ export default function VisitRecordsPage() {
               {tab === "prisoners" && (
                 <>
                   {!editId && (
-                    <input required placeholder="Prisoner ID (e.g. KPR-101)" value={form.prisoner_code || ""} onChange={(e) => setForm({ ...form, prisoner_code: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-prisoner-code" name="prisoner_code" aria-label="Prisoner ID" required placeholder="Prisoner ID (e.g. KPR-101)" value={form.prisoner_code || ""} onChange={(e) => setForm({ ...form, prisoner_code: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   )}
-                  <input required placeholder="Full Name" value={form.full_name || ""} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className="w-full px-3 py-2 border rounded" />
-                  <input placeholder="Photo URL (optional)" value={form.photo_url || ""} onChange={(e) => setForm({ ...form, photo_url: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <input id="rec-prisoner-name" name="full_name" aria-label="Prisoner Full Name" required placeholder="Full Name" value={form.full_name || ""} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <input id="rec-prisoner-photo" name="photo_url" aria-label="Photo URL" placeholder="Photo URL (optional)" value={form.photo_url || ""} onChange={(e) => setForm({ ...form, photo_url: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   <div className="grid grid-cols-2 gap-2">
-                    <input type="number" min={18} max={120} placeholder="Age" value={form.age || ""} onChange={(e) => setForm({ ...form, age: e.target.value })} className="w-full px-3 py-2 border rounded" />
-                    <input placeholder="Gender (Male/Female)" value={form.gender || ""} onChange={(e) => setForm({ ...form, gender: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-prisoner-age" name="age" aria-label="Age" type="number" min={18} max={120} placeholder="Age" value={form.age || ""} onChange={(e) => setForm({ ...form, age: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-prisoner-gender" name="gender" aria-label="Gender" placeholder="Gender (Male/Female)" value={form.gender || ""} onChange={(e) => setForm({ ...form, gender: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <input placeholder="Block / Ward" value={form.block_ward || ""} onChange={(e) => setForm({ ...form, block_ward: e.target.value })} className="w-full px-3 py-2 border rounded" />
-                    <input placeholder="Cell Number" value={form.cell_number || ""} onChange={(e) => setForm({ ...form, cell_number: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-prisoner-block" name="block_ward" aria-label="Block / Ward" placeholder="Block / Ward" value={form.block_ward || ""} onChange={(e) => setForm({ ...form, block_ward: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-prisoner-cell" name="cell_number" aria-label="Cell Number" placeholder="Cell Number" value={form.cell_number || ""} onChange={(e) => setForm({ ...form, cell_number: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   </div>
-                  <textarea placeholder="Notes" value={form.admin_notes || ""} onChange={(e) => setForm({ ...form, admin_notes: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <textarea id="rec-prisoner-notes" name="admin_notes" aria-label="Administrative Notes" placeholder="Notes" value={form.admin_notes || ""} onChange={(e) => setForm({ ...form, admin_notes: e.target.value })} className="w-full px-3 py-2 border rounded" />
                 </>
               )}
 
               {tab === "visitors" && (
                 <>
                   {!editId && (
-                    <input required placeholder="Visitor ID (e.g. VIS-101)" value={form.visitor_code || ""} onChange={(e) => setForm({ ...form, visitor_code: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-visitor-code" name="visitor_code" aria-label="Visitor ID" required placeholder="Visitor ID (e.g. VIS-101)" value={form.visitor_code || ""} onChange={(e) => setForm({ ...form, visitor_code: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   )}
-                  <input required placeholder="Full Name" value={form.full_name || ""} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className="w-full px-3 py-2 border rounded" />
-                  <input required placeholder="Phone Number" value={form.phone || ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="w-full px-3 py-2 border rounded" />
-                  <input required placeholder="Relationship (e.g. Brother, Advocate)" value={form.relationship_type || ""} onChange={(e) => setForm({ ...form, relationship_type: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <input id="rec-visitor-name" name="full_name" aria-label="Visitor Full Name" required placeholder="Full Name" value={form.full_name || ""} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <input id="rec-visitor-phone" name="phone" aria-label="Phone Number" required placeholder="Phone Number" value={form.phone || ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <input id="rec-visitor-rel" name="relationship_type" aria-label="Relationship" required placeholder="Relationship (e.g. Brother, Advocate)" value={form.relationship_type || ""} onChange={(e) => setForm({ ...form, relationship_type: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   <div className="grid grid-cols-2 gap-2">
-                    <input required placeholder="ID Proof Type (Aadhaar/PAN)" value={form.id_proof_type || ""} onChange={(e) => setForm({ ...form, id_proof_type: e.target.value })} className="w-full px-3 py-2 border rounded" />
-                    <input required placeholder="ID Proof Number" value={form.id_proof_number || ""} onChange={(e) => setForm({ ...form, id_proof_number: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-visitor-id-type" name="id_proof_type" aria-label="ID Proof Type" required placeholder="ID Proof Type (Aadhaar/PAN)" value={form.id_proof_type || ""} onChange={(e) => setForm({ ...form, id_proof_type: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-visitor-id-num" name="id_proof_number" aria-label="ID Proof Number" required placeholder="ID Proof Number" value={form.id_proof_number || ""} onChange={(e) => setForm({ ...form, id_proof_number: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   </div>
                 </>
               )}
@@ -556,23 +559,23 @@ export default function VisitRecordsPage() {
               {tab === "constables" && (
                 <>
                   {!editId && (
-                    <input required placeholder="Constable ID (e.g. CON-101)" value={form.constable_code || ""} onChange={(e) => setForm({ ...form, constable_code: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-constable-code" name="constable_code" aria-label="Constable ID" required placeholder="Constable ID (e.g. CON-101)" value={form.constable_code || ""} onChange={(e) => setForm({ ...form, constable_code: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   )}
-                  <input required placeholder="Full Name" value={form.full_name || ""} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <input id="rec-constable-name" name="full_name" aria-label="Constable Full Name" required placeholder="Full Name" value={form.full_name || ""} onChange={(e) => setForm({ ...form, full_name: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   <div className="grid grid-cols-2 gap-2">
-                    <input required placeholder="Badge Number" value={form.badge_number || ""} onChange={(e) => setForm({ ...form, badge_number: e.target.value })} className="w-full px-3 py-2 border rounded" />
-                    <input placeholder="Phone Number" value={form.phone || ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-constable-badge" name="badge_number" aria-label="Badge Number" required placeholder="Badge Number" value={form.badge_number || ""} onChange={(e) => setForm({ ...form, badge_number: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-constable-phone" name="phone" aria-label="Phone Number" placeholder="Phone Number" value={form.phone || ""} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   </div>
                   {!editId && (
-                    <input required type="email" placeholder="Login ID (Email)" value={form.email || ""} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                    <input id="rec-constable-email" name="email" aria-label="Login ID (Email)" required type="email" placeholder="Login ID (Email)" value={form.email || ""} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full px-3 py-2 border rounded" />
                   )}
-                  <input required={!editId} type="password" minLength={8} placeholder={editId ? "New Password (leave blank to keep)" : "Password (min 8 chars)"} value={form.password || ""} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <input id="rec-constable-password" name="password" aria-label="Password" required={!editId} type="password" minLength={8} placeholder={editId ? "New Password (leave blank to keep)" : "Password (min 8 chars)"} value={form.password || ""} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full px-3 py-2 border rounded" />
                 </>
               )}
 
               {tab === "shifts" && (
                 <>
-                  <select required disabled={Boolean(editId)} value={form.constable_id || ""} onChange={(e) => setForm({ ...form, constable_id: e.target.value })} className="w-full px-3 py-2 border rounded">
+                  <select id="rec-shift-constable" name="constable_id" aria-label="Select Constable" required disabled={Boolean(editId)} value={form.constable_id || ""} onChange={(e) => setForm({ ...form, constable_id: e.target.value })} className="w-full px-3 py-2 border rounded">
                     <option value="">Select Constable</option>
                     {constables.filter((c) => c.is_active).map((c) => (
                       <option key={c.id} value={c.id}>
@@ -580,17 +583,17 @@ export default function VisitRecordsPage() {
                       </option>
                     ))}
                   </select>
-                  <label className="block text-[11.5px] font-semibold text-[#526358]">Shift Start (IST)</label>
-                  <input required type="datetime-local" value={form.start_time || ""} onChange={(e) => setForm({ ...form, start_time: e.target.value })} className="w-full px-3 py-2 border rounded" />
-                  <label className="block text-[11.5px] font-semibold text-[#526358]">Shift End (IST, supports overnight)</label>
-                  <input required type="datetime-local" value={form.end_time || ""} onChange={(e) => setForm({ ...form, end_time: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <label htmlFor="rec-shift-start" className="block text-[11.5px] font-semibold text-[#526358]">Shift Start (IST)</label>
+                  <input id="rec-shift-start" name="start_time" required type="datetime-local" value={form.start_time || ""} onChange={(e) => setForm({ ...form, start_time: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <label htmlFor="rec-shift-end" className="block text-[11.5px] font-semibold text-[#526358]">Shift End (IST, supports overnight)</label>
+                  <input id="rec-shift-end" name="end_time" required type="datetime-local" value={form.end_time || ""} onChange={(e) => setForm({ ...form, end_time: e.target.value })} className="w-full px-3 py-2 border rounded" />
                 </>
               )}
 
               {tab === "rooms" && (
                 <>
-                  <input required placeholder="Room Number (e.g. MR-01)" value={form.room_number || ""} onChange={(e) => setForm({ ...form, room_number: e.target.value })} className="w-full px-3 py-2 border rounded" />
-                  <input required placeholder="Location (e.g. Ground Floor, Block A)" value={form.location || ""} onChange={(e) => setForm({ ...form, location: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <input id="rec-room-number" name="room_number" aria-label="Room Number" required placeholder="Room Number (e.g. MR-01)" value={form.room_number || ""} onChange={(e) => setForm({ ...form, room_number: e.target.value })} className="w-full px-3 py-2 border rounded" />
+                  <input id="rec-room-location" name="location" aria-label="Location" required placeholder="Location (e.g. Ground Floor, Block A)" value={form.location || ""} onChange={(e) => setForm({ ...form, location: e.target.value })} className="w-full px-3 py-2 border rounded" />
                 </>
               )}
 

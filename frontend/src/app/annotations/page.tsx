@@ -335,6 +335,8 @@ export default function AnnotationsPage() {
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <select
+              id="annotations-lang-filter"
+              name="langFilter"
               value={langFilter}
               onChange={(e) => {
                 setLangFilter(e.target.value);
@@ -560,9 +562,9 @@ export default function AnnotationsPage() {
 
                 {/* Primary Label */}
                 <div>
-                  <label className="block text-[11px] uppercase tracking-wider font-semibold text-ink-secondary mb-2">
+                  <span className="block text-[11px] uppercase tracking-wider font-semibold text-ink-secondary mb-2">
                     Primary Content Category
-                  </label>
+                  </span>
                   <div className="space-y-1">
                     {labels.map((lb, idx) => {
                       const active = primaryLabel === lb.code;
@@ -765,8 +767,10 @@ export default function AnnotationsPage() {
                 {canAdjudicate ? (
                   <div className="pt-3 border-t border-canvas-border grid sm:grid-cols-12 gap-2.5 items-end">
                     <div className="sm:col-span-4">
-                      <label className="block text-[10.5px] uppercase tracking-wider text-ink-secondary mb-1">Final Label</label>
+                      <label htmlFor="adj-final-label" className="block text-[10.5px] uppercase tracking-wider text-ink-secondary mb-1">Final Label</label>
                       <select
+                        id="adj-final-label"
+                        name="finalLabel"
                         value={adjLabel}
                         onChange={(e) => setAdjLabel(e.target.value)}
                         className="w-full px-2.5 py-2 bg-canvas-subtle border border-canvas-border rounded-sm text-[12.5px]"
@@ -776,8 +780,10 @@ export default function AnnotationsPage() {
                       </select>
                     </div>
                     <div className="sm:col-span-3">
-                      <label className="block text-[10.5px] uppercase tracking-wider text-ink-secondary mb-1">Context Type</label>
+                      <label htmlFor="adj-context-type" className="block text-[10.5px] uppercase tracking-wider text-ink-secondary mb-1">Context Type</label>
                       <select
+                        id="adj-context-type"
+                        name="contextType"
                         value={adjContext}
                         onChange={(e) => setAdjContext(e.target.value)}
                         className="w-full px-2.5 py-2 bg-canvas-subtle border border-canvas-border rounded-sm text-[12.5px]"
@@ -786,8 +792,10 @@ export default function AnnotationsPage() {
                       </select>
                     </div>
                     <div className="sm:col-span-3">
-                      <label className="block text-[10.5px] uppercase tracking-wider text-ink-secondary mb-1">Adjudication Note</label>
+                      <label htmlFor="adj-note" className="block text-[10.5px] uppercase tracking-wider text-ink-secondary mb-1">Adjudication Note</label>
                       <input
+                        id="adj-note"
+                        name="adjudicationNote"
                         value={adjNote}
                         onChange={(e) => setAdjNote(e.target.value)}
                         placeholder="Justification…"

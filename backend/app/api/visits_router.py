@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import decode_access_token, get_current_user, require_roles
-from app.models.entities import Constable, DutyShift, Notification, User
+from app.models.entities import Assignment, Constable, DutyShift, Notification, User
 from app.repositories.visit_repo import VisitRepository
 from app.schemas.visits import (
     AssignmentCancelRequest,
@@ -375,11 +375,71 @@ def complete_assignment(
 # ==============================================================================
 # NOTIFICATIONS (REST + WEBSOCKET)
 # ==============================================================================
+def _sync_upcoming_visit_reminders(db: Session, user: User) -> None:
+    """Create at most one reminder 1 day before and 30 minutes before an active visit."""
+    constable = db.query(Constable).filter(Constable.user_id == user.id).first()
+    if not constable:
+        return
+    now_utc = datetime.now(timezone.utc)
+    upcoming = (
+        db.query(Assignment)
+        .filter(
+            Assignment.constable_id == constable.id,
+            Assignment.status.in_(["ASSIGNED", "ACKNOWLEDGED"]),
+            Assignment.start_time >= now_utc,
+            Assignment.start_time <= now_utc + timedelta(hours=25),
+        )
+        .all()
+    )
+    created = False
+    for a in upcoming:
+        start_utc = as_utc(a.start_time)
+        delta_sec = (start_utc - now_utc).total_seconds()
+        ist_str = start_utc.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%d %b %Y, %I:%M %p IST")
+        if 0 <= delta_sec <= 1800:
+            title = f"Visit in 30 min: {a.assignment_code}"
+            exists = (
+                db.query(Notification)
+                .filter(Notification.user_id == user.id, Notification.assignment_id == a.id, Notification.title == title)
+                .first()
+            )
+            if not exists:
+                db.add(
+                    Notification(
+                        user_id=user.id,
+                        assignment_id=a.id,
+                        title=title,
+                        message=f"Upcoming visit for {a.prisoner.full_name} in Room {a.room.room_number} starts at {ist_str}.",
+                    )
+                )
+                created = True
+        elif 23 * 3600 <= delta_sec <= 25 * 3600:
+            title = f"Tomorrow Visit Reminder: {a.assignment_code}"
+            exists = (
+                db.query(Notification)
+                .filter(Notification.user_id == user.id, Notification.assignment_id == a.id, Notification.title == title)
+                .first()
+            )
+            if not exists:
+                db.add(
+                    Notification(
+                        user_id=user.id,
+                        assignment_id=a.id,
+                        title=title,
+                        message=f"Scheduled visit for {a.prisoner.full_name} in Room {a.room.room_number} tomorrow at {ist_str}.",
+                    )
+                )
+                created = True
+    if created:
+        db.commit()
+
+
 @visits_router.get("/notifications", response_model=List[NotificationOut])
 def list_my_notifications(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _sync_upcoming_visit_reminders(db, current_user)
     return [NotificationOut.model_validate(n) for n in VisitRepository(db).list_notifications(current_user.id)]
 
 

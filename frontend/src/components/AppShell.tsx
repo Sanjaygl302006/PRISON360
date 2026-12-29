@@ -312,11 +312,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [pushPerm, setPushPerm] = useState<string>("unsupported");
   const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
   const reconnectAttemptRef = useRef(0);
+  const wsNotifConnectedRef = useRef(false);
   const seenIdsRef = useRef<Set<string>>(new Set());
   const initialLoadedRef = useRef(false);
+  const soundMutedRef = useRef(soundMuted);
+  useEffect(() => {
+    soundMutedRef.current = soundMuted;
+  }, [soundMuted]);
 
   const triggerPopup = useCallback((incoming: NotificationItem) => {
     setToast(incoming);
+    if (soundMutedRef.current) return;
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
       try {
         navigator.vibrate([200, 100, 200]);
@@ -372,8 +378,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         if (!initialLoadedRef.current) {
           initialLoadedRef.current = true;
           items.forEach((n) => seenIdsRef.current.add(n.id));
-          const latestUnread = items.find((n) => !n.is_read);
-          if (latestUnread) triggerPopup(latestUnread);
         } else {
           const newlyArrived = items.filter((n) => !n.is_read && !seenIdsRef.current.has(n.id));
           items.forEach((n) => seenIdsRef.current.add(n.id));
@@ -405,6 +409,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (closedByCleanup) return;
       ws = new WebSocket(`${WS_BASE}/ws/notifications?token=${encodeURIComponent(token)}`);
       ws.onopen = () => {
+        wsNotifConnectedRef.current = true;
         reconnectAttemptRef.current = 0;
         loadNotifications();
       };
@@ -413,18 +418,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           const data = JSON.parse(event.data);
           if (data?.type === "notification" && data.notification) {
             const incoming: NotificationItem = data.notification;
+            const alreadySeen = seenIdsRef.current.has(incoming.id);
             seenIdsRef.current.add(incoming.id);
             setNotifications((prev) => {
               if (prev.some((n) => n.id === incoming.id)) return prev;
               return [incoming, ...prev];
             });
-            triggerPopup(incoming);
+            if (!alreadySeen) triggerPopup(incoming);
           }
         } catch {
           // ignore malformed messages
         }
       };
       ws.onclose = () => {
+        wsNotifConnectedRef.current = false;
         if (closedByCleanup) return;
         const delay = Math.min(1000 * Math.pow(2, reconnectAttemptRef.current), 10000);
         reconnectAttemptRef.current += 1;
@@ -433,9 +440,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
 
     connect();
-    const pollTimer = setInterval(loadNotifications, 5000);
+    // Fallback poll every 60s only when WebSocket is disconnected and tab is visible
+    const pollTimer = setInterval(() => {
+      if (!wsNotifConnectedRef.current && (typeof document === "undefined" || !document.hidden)) {
+        loadNotifications();
+      }
+    }, 60000);
     return () => {
       closedByCleanup = true;
+      wsNotifConnectedRef.current = false;
       clearInterval(pollTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (ws) ws.close();

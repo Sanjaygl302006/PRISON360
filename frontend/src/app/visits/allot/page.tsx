@@ -162,8 +162,10 @@ export default function AllotVisitPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* 1. Prisoner */}
           <div>
-            <label className="block text-[12px] font-semibold text-[#24372B] mb-1">1. Select Prisoner</label>
+            <label htmlFor="allot-prisoner" className="block text-[12px] font-semibold text-[#24372B] mb-1">1. Select Prisoner</label>
             <select
+              id="allot-prisoner"
+              name="prisonerId"
               required
               value={prisonerId}
               onChange={(e) => setPrisonerId(e.target.value)}
@@ -183,8 +185,10 @@ export default function AllotVisitPage() {
 
           {/* 2. Visitor */}
           <div>
-            <label className="block text-[12px] font-semibold text-[#24372B] mb-1">2. Select Visitor</label>
+            <label htmlFor="allot-visitor" className="block text-[12px] font-semibold text-[#24372B] mb-1">2. Select Visitor</label>
             <select
+              id="allot-visitor"
+              name="visitorId"
               required
               value={visitorId}
               onChange={(e) => setVisitorId(e.target.value)}
@@ -206,8 +210,10 @@ export default function AllotVisitPage() {
         {/* 3. Date, Start Time, Duration */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-[#ECE9DC]">
           <div>
-            <label className="block text-[12px] font-semibold text-[#24372B] mb-1">3. Visit Date (IST)</label>
+            <label htmlFor="allot-date" className="block text-[12px] font-semibold text-[#24372B] mb-1">3. Visit Date (IST)</label>
             <input
+              id="allot-date"
+              name="visitDate"
               type="date"
               required
               value={visitDate}
@@ -216,8 +222,10 @@ export default function AllotVisitPage() {
             />
           </div>
           <div>
-            <label className="block text-[12px] font-semibold text-[#24372B] mb-1">Start Time (IST)</label>
+            <label htmlFor="allot-start-time" className="block text-[12px] font-semibold text-[#24372B] mb-1">Start Time (IST)</label>
             <input
+              id="allot-start-time"
+              name="startTimeStr"
               type="time"
               required
               value={startTimeStr}
@@ -226,8 +234,10 @@ export default function AllotVisitPage() {
             />
           </div>
           <div>
-            <label className="block text-[12px] font-semibold text-[#24372B] mb-1">Duration (Minutes)</label>
+            <label htmlFor="allot-duration" className="block text-[12px] font-semibold text-[#24372B] mb-1">Duration (Minutes)</label>
             <input
+              id="allot-duration"
+              name="duration"
               type="number"
               min={5}
               max={240}
@@ -242,10 +252,12 @@ export default function AllotVisitPage() {
         {/* 4 & 5. Free Rooms & Free Constables */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[#ECE9DC]">
           <div>
-            <label className="block text-[12px] font-semibold text-[#24372B] mb-1">
+            <label htmlFor="allot-room" className="block text-[12px] font-semibold text-[#24372B] mb-1">
               4. Free Meeting Room {checking && "(checking…)"}
             </label>
             <select
+              id="allot-room"
+              name="roomId"
               required
               value={roomId}
               onChange={(e) => setRoomId(e.target.value)}
@@ -264,10 +276,12 @@ export default function AllotVisitPage() {
           </div>
 
           <div>
-            <label className="block text-[12px] font-semibold text-[#24372B] mb-1">
+            <label htmlFor="allot-constable" className="block text-[12px] font-semibold text-[#24372B] mb-1">
               5. Free On-Shift Constable {checking && "(checking…)"}
             </label>
             <select
+              id="allot-constable"
+              name="constableId"
               required
               value={constableId}
               onChange={(e) => setConstableId(e.target.value)}

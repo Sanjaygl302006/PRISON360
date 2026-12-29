@@ -245,8 +245,8 @@ export default function EvidencePage() {
             <input id="ev-file" type="file" required onChange={(e) => setUpFile(e.target.files?.[0] || null)} className="w-full text-xs" />
           </div>
           <div className="flex items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary">
-              <input type="checkbox" checked={upLegalHold} onChange={(e) => setUpLegalHold(e.target.checked)} />
+            <label htmlFor="ev-legal-hold" className="inline-flex items-center gap-1.5 text-xs text-ink-secondary">
+              <input id="ev-legal-hold" name="legal_hold" type="checkbox" checked={upLegalHold} onChange={(e) => setUpLegalHold(e.target.checked)} />
               Legal Hold
             </label>
             <button disabled={uploading} type="submit" className="px-3 py-1.5 bg-[#064E32] text-white text-xs font-semibold rounded-sm disabled:opacity-50">

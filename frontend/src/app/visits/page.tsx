@@ -335,6 +335,9 @@ export default function AdminVisitsDashboard() {
         <div className="flex items-center gap-2">
           <Calendar className="w-4 h-4 text-[#526358] shrink-0" />
           <input
+            id="visits-filter-date"
+            name="dateFilter"
+            aria-label="Filter by date"
             type="date"
             value={dateFilter}
             onChange={(e) => setDateFilter(e.target.value)}
@@ -342,6 +345,9 @@ export default function AdminVisitsDashboard() {
           />
         </div>
         <select
+          id="visits-filter-status"
+          name="statusFilter"
+          aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           className="px-2.5 py-1.5 bg-[#FAF9F5] border border-[#DCD8C8] rounded text-[13px]"
@@ -354,6 +360,9 @@ export default function AdminVisitsDashboard() {
           <option value="CANCELLED">CANCELLED</option>
         </select>
         <select
+          id="visits-filter-constable"
+          name="constableFilter"
+          aria-label="Filter by constable"
           value={constableFilter}
           onChange={(e) => setConstableFilter(e.target.value)}
           className="px-2.5 py-1.5 bg-[#FAF9F5] border border-[#DCD8C8] rounded text-[13px]"
@@ -366,6 +375,9 @@ export default function AdminVisitsDashboard() {
           ))}
         </select>
         <select
+          id="visits-filter-room"
+          name="roomFilter"
+          aria-label="Filter by room"
           value={roomFilter}
           onChange={(e) => setRoomFilter(e.target.value)}
           className="px-2.5 py-1.5 bg-[#FAF9F5] border border-[#DCD8C8] rounded text-[13px]"
@@ -475,6 +487,9 @@ export default function AdminVisitsDashboard() {
               <button type="button" onClick={() => setCancelTarget(null)}><X className="w-4 h-4" /></button>
             </div>
             <textarea
+              id="visits-cancel-reason"
+              name="cancelReason"
+              aria-label="Reason for cancellation"
               required
               minLength={3}
               placeholder="Reason for cancellation…"
@@ -501,22 +516,22 @@ export default function AdminVisitsDashboard() {
             <p className="text-[12px] text-[#526358]">
               Status will reset to ASSIGNED and both old and new constables will be notified.
             </p>
-            <label className="block font-semibold">Constable</label>
-            <select value={newConstableId} onChange={(e) => setNewConstableId(e.target.value)} className="w-full p-2 border rounded">
+            <label htmlFor="visits-reassign-constable" className="block font-semibold">Constable</label>
+            <select id="visits-reassign-constable" name="newConstableId" value={newConstableId} onChange={(e) => setNewConstableId(e.target.value)} className="w-full p-2 border rounded">
               <option value={reassignTarget.constable_id}>Keep {reassignTarget.constable_name}</option>
               {freeConstables.map((c) => (
                 <option key={c.id} value={c.id}>{c.full_name} ({c.badge_number})</option>
               ))}
             </select>
-            <label className="block font-semibold">Room</label>
-            <select value={newRoomId} onChange={(e) => setNewRoomId(e.target.value)} className="w-full p-2 border rounded">
+            <label htmlFor="visits-reassign-room" className="block font-semibold">Room</label>
+            <select id="visits-reassign-room" name="newRoomId" value={newRoomId} onChange={(e) => setNewRoomId(e.target.value)} className="w-full p-2 border rounded">
               <option value={reassignTarget.room_id}>Keep Room {reassignTarget.room_number}</option>
               {freeRooms.map((r) => (
                 <option key={r.id} value={r.id}>Room {r.room_number} — {r.location}</option>
               ))}
             </select>
-            <label className="block font-semibold">Reason</label>
-            <input required minLength={3} value={reassignReason} onChange={(e) => setReassignReason(e.target.value)} placeholder="Reason for reassignment" className="w-full p-2 border rounded" />
+            <label htmlFor="visits-reassign-reason" className="block font-semibold">Reason</label>
+            <input id="visits-reassign-reason" name="reassignReason" required minLength={3} value={reassignReason} onChange={(e) => setReassignReason(e.target.value)} placeholder="Reason for reassignment" className="w-full p-2 border rounded" />
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setReassignTarget(null)} className="px-3 py-1.5 border rounded">Close</button>
               <button type="submit" className="px-4 py-1.5 bg-[#184029] text-white font-semibold rounded">Confirm Reassign</button>
@@ -541,8 +556,10 @@ export default function AdminVisitsDashboard() {
               </div>
 
               <div>
-                <label className="block font-semibold mb-1">1. Select Prisoner (ID &amp; Name)</label>
+                <label htmlFor="visits-push-prisoner" className="block font-semibold mb-1">1. Select Prisoner (ID &amp; Name)</label>
                 <select
+                  id="visits-push-prisoner"
+                  name="pushPrisonerId"
                   required
                   value={pushPrisonerId}
                   onChange={(e) => setPushPrisonerId(e.target.value)}
@@ -558,8 +575,10 @@ export default function AdminVisitsDashboard() {
               </div>
 
               <div>
-                <label className="block font-semibold mb-1">2. Select Visitor (ID, Name &amp; Relationship)</label>
+                <label htmlFor="visits-push-visitor" className="block font-semibold mb-1">2. Select Visitor (ID, Name &amp; Relationship)</label>
                 <select
+                  id="visits-push-visitor"
+                  name="pushVisitorId"
                   required
                   value={pushVisitorId}
                   onChange={(e) => setPushVisitorId(e.target.value)}
@@ -576,8 +595,10 @@ export default function AdminVisitsDashboard() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold mb-1">3. Target Constable(s)</label>
+                  <label htmlFor="visits-push-mode" className="block font-semibold mb-1">3. Target Constable(s)</label>
                   <select
+                    id="visits-push-mode"
+                    name="pushMode"
                     value={pushMode}
                     onChange={(e) => setPushMode(e.target.value as "ON_DUTY" | "ON_DUTY_FREE" | "ALL_ACTIVE" | "SPECIFIC")}
                     className="w-full p-2 border rounded bg-[#FAF9F5]"
@@ -590,8 +611,10 @@ export default function AdminVisitsDashboard() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold mb-1">4. Meeting Room (Optional)</label>
+                  <label htmlFor="visits-push-room" className="block font-semibold mb-1">4. Meeting Room (Optional)</label>
                   <select
+                    id="visits-push-room"
+                    name="pushRoomId"
                     value={pushRoomId}
                     onChange={(e) => setPushRoomId(e.target.value)}
                     className="w-full p-2 border rounded bg-[#FAF9F5]"
@@ -608,8 +631,10 @@ export default function AdminVisitsDashboard() {
 
               {pushMode === "SPECIFIC" && (
                 <div>
-                  <label className="block font-semibold mb-1">Select Constable</label>
+                  <label htmlFor="visits-push-constable" className="block font-semibold mb-1">Select Constable</label>
                   <select
+                    id="visits-push-constable"
+                    name="pushConstableId"
                     required
                     value={pushConstableId}
                     onChange={(e) => setPushConstableId(e.target.value)}
@@ -626,8 +651,10 @@ export default function AdminVisitsDashboard() {
               )}
 
               <div>
-                <label className="block font-semibold mb-1">Extra Note (Optional)</label>
+                <label htmlFor="visits-push-note" className="block font-semibold mb-1">Extra Note (Optional)</label>
                 <input
+                  id="visits-push-note"
+                  name="pushNote"
                   value={pushNote}
                   onChange={(e) => setPushNote(e.target.value)}
                   placeholder="e.g. Bring prisoner immediately to booth"

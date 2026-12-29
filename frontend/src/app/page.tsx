@@ -87,40 +87,6 @@ export default function OperationsDashboardPage() {
   const [selectedPrisonerId, setSelectedPrisonerId] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [nowText, setNowText] = useState("");
-
-  useEffect(() => {
-    const updateClock = () => {
-      const d = new Date();
-      const datePart = d.toLocaleDateString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        weekday: "short",
-      });
-      const timePart = d.toLocaleTimeString("en-GB", { hour12: false });
-      setNowText(`${datePart} · ${timePart} IST`);
-    };
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    const data: OverviewResponse = overview ?? {
-    metrics: {
-      total_recordings: 0,
-      active_live_sessions: 0,
-      pending_officer_reviews: 0,
-      flagged_segments: 0,
-      open_incidents: 0,
-    },
-    recent_alerts: [],
-    recent_incidents: [],
-    recent_recordings: [],
-    audio_sources: [],
-    recent_audit_logs: [],
-  };
-  const m = data.metrics;
-
-  return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     let active = true;

@@ -316,6 +316,9 @@ export default function RecordingsPage() {
 
             <div className="space-y-3">
               <input
+                id="upload-title"
+                name="title"
+                aria-label="Recording title"
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -403,6 +406,9 @@ export default function RecordingsPage() {
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-ink-tertiary" />
               <input
+                id="recordings-search"
+                name="search"
+                aria-label="Search recordings or text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search recordings or text…"
@@ -425,6 +431,9 @@ export default function RecordingsPage() {
           {showFilters && (
             <div className="bg-white border border-canvas-border rounded-sm p-3 space-y-2.5 text-[12.5px]">
               <select
+                id="recordings-status-filter"
+                name="statusFilter"
+                aria-label="Filter recordings by status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="w-full px-2.5 py-1.5 bg-canvas border border-canvas-border rounded-sm"
@@ -433,8 +442,8 @@ export default function RecordingsPage() {
                 <option value="COMPLETED">Completed</option>
                 <option value="TRANSCRIPTION_PENDING">Pending Transcription</option>
               </select>
-              <label className="flex items-center gap-2 text-ink-secondary cursor-pointer">
-                <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} />
+              <label htmlFor="recordings-flagged-only" className="flex items-center gap-2 text-ink-secondary cursor-pointer">
+                <input id="recordings-flagged-only" name="flaggedOnly" type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} />
                 Flagged recordings only
               </label>
             </div>

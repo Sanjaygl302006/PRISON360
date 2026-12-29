@@ -220,12 +220,12 @@ export default function PrisonerProfilePage() {
         <form onSubmit={saveOverview} className="bg-white border border-canvas-border rounded-sm p-6 space-y-4">
           <div className="grid sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-[11.5px] font-medium text-ink-secondary mb-1">Block / Ward</label>
-              <input disabled={!canManagePrisoner} value={blockEdit} onChange={(e) => setBlockEdit(e.target.value)} className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] disabled:opacity-70" />
+              <label htmlFor="prisoner-block-ward" className="block text-[11.5px] font-medium text-ink-secondary mb-1">Block / Ward</label>
+              <input id="prisoner-block-ward" name="block_ward" disabled={!canManagePrisoner} value={blockEdit} onChange={(e) => setBlockEdit(e.target.value)} className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] disabled:opacity-70" />
             </div>
             <div>
-              <label className="block text-[11.5px] font-medium text-ink-secondary mb-1">Record Status</label>
-              <select disabled={!canManagePrisoner} value={statusEdit} onChange={(e) => setStatusEdit(e.target.value)} className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] disabled:opacity-70">
+              <label htmlFor="prisoner-record-status" className="block text-[11.5px] font-medium text-ink-secondary mb-1">Record Status</label>
+              <select id="prisoner-record-status" name="status" disabled={!canManagePrisoner} value={statusEdit} onChange={(e) => setStatusEdit(e.target.value)} className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] disabled:opacity-70">
                 <option value="ACTIVE">Active</option>
                 <option value="TRANSFERRED">Transferred</option>
                 <option value="RELEASED">Released</option>
@@ -233,13 +233,13 @@ export default function PrisonerProfilePage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11.5px] font-medium text-ink-secondary mb-1">Admission Date</label>
+              <span className="block text-[11.5px] font-medium text-ink-secondary mb-1">Admission Date</span>
               <div className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] text-ink-secondary">{p.admission_date || "Not recorded"}</div>
             </div>
           </div>
           <div>
-            <label className="block text-[11.5px] font-medium text-ink-secondary mb-1">Administrative Notes</label>
-            <textarea disabled={!canManagePrisoner} rows={3} value={notesEdit} onChange={(e) => setNotesEdit(e.target.value)} className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] disabled:opacity-70" />
+            <label htmlFor="prisoner-admin-notes" className="block text-[11.5px] font-medium text-ink-secondary mb-1">Administrative Notes</label>
+            <textarea id="prisoner-admin-notes" name="admin_notes" disabled={!canManagePrisoner} rows={3} value={notesEdit} onChange={(e) => setNotesEdit(e.target.value)} className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] disabled:opacity-70" />
           </div>
           {canManagePrisoner && (
             <div className="flex justify-end">
@@ -271,11 +271,11 @@ export default function PrisonerProfilePage() {
 
               {showAddContact && (
                 <form onSubmit={addContact} className="bg-white border border-canvas-border rounded-sm p-5 grid sm:grid-cols-3 gap-3">
-                  <input required value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Contact name" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
-                  <input required value={cRel} onChange={(e) => setCRel(e.target.value)} placeholder="Relationship (e.g. Spouse, Counsel)" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
-                  <input value={cRef} onChange={(e) => setCRef(e.target.value)} placeholder="Verified contact reference" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] font-mono" />
-                  <label className="sm:col-span-2 flex items-center gap-2 text-[12.5px] text-ink-secondary cursor-pointer">
-                    <input type="checkbox" checked={cLegal} onChange={(e) => setCLegal(e.target.checked)} />
+                  <input id="contact-name" name="contact_name" aria-label="Contact name" required value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Contact name" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+                  <input id="contact-relationship" name="relationship" aria-label="Relationship" required value={cRel} onChange={(e) => setCRel(e.target.value)} placeholder="Relationship (e.g. Spouse, Counsel)" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px]" />
+                  <input id="contact-reference" name="contact_ref" aria-label="Verified contact reference" value={cRef} onChange={(e) => setCRef(e.target.value)} placeholder="Verified contact reference" className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-[13px] font-mono" />
+                  <label htmlFor="contact-privileged-legal" className="sm:col-span-2 flex items-center gap-2 text-[12.5px] text-ink-secondary cursor-pointer">
+                    <input id="contact-privileged-legal" name="is_privileged_legal" type="checkbox" checked={cLegal} onChange={(e) => setCLegal(e.target.checked)} />
                     Privileged Legal Communication (Exempt from monitoring)
                   </label>
                   <div className="flex justify-end gap-2">
@@ -331,6 +331,9 @@ export default function PrisonerProfilePage() {
             <h2 className="text-[15px] text-ink">Current Status: {p.calling_allowed ? "Calling Allowed" : "Calling Restricted"}</h2>
           </div>
           <textarea
+            id="prisoner-call-reason"
+            name="callReason"
+            aria-label="Reason for calling permission change"
             disabled={!canManagePrisoner}
             rows={2}
             value={callReason}

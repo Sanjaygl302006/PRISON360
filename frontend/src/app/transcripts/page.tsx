@@ -329,6 +329,9 @@ export default function TranscriptsPage() {
               {editingId === r.id && !isAuditor && (
                 <div className="p-3 bg-canvas border border-canvas-border rounded-sm space-y-2">
                   <textarea
+                    id={`corr-text-${r.id}`}
+                    name="correctedText"
+                    aria-label="Corrected transcript text"
                     value={corrText}
                     onChange={(e) => setCorrText(e.target.value)}
                     rows={2}
@@ -337,6 +340,9 @@ export default function TranscriptsPage() {
                   />
                   <div className="flex flex-wrap items-center gap-2">
                     <input
+                      id={`corr-reason-${r.id}`}
+                      name="correctionReason"
+                      aria-label="Reason for correction"
                       value={corrReason}
                       onChange={(e) => setCorrReason(e.target.value)}
                       className="flex-1 min-w-[180px] px-2.5 py-1.5 bg-white border border-canvas-border rounded-sm text-sm"
