@@ -1,0 +1,21 @@
+{
+  "name": "PRISON360 — Karnataka Prisons",
+  "short_name": "PRISON360",
+  "description": "Karnataka Prison Visit & Constable Allotment System",
+  "start_url": "/login",
+  "display": "standalone",
+  "background_color": "#0F2619",
+  "theme_color": "#0F2619",
+  "icons": [
+    {
+      "src": "/images/karnataka-emblem.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/images/karnataka-emblem.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

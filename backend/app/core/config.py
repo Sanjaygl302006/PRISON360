@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     bootstrap_admin_password: Optional[str] = None
     bootstrap_admin_name: str = "System Administrator"
 
+    # External team integration API key
+    integration_api_key: str = Field(default="dev-integration-key-change-me")
+
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

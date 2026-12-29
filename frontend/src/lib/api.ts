@@ -1,8 +1,28 @@
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+function resolveApiBase(): string {
+  const envUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") {
+      return `${window.location.protocol}//${host}:8000/api/v1`;
+    }
+  }
+  return envUrl || "http://localhost:8000/api/v1";
+}
 
-export const WS_BASE =
-  process.env.NEXT_PUBLIC_WS_BASE_URL || "ws://localhost:8000/api/v1";
+function resolveWsBase(): string {
+  const envUrl = process.env.NEXT_PUBLIC_WS_BASE_URL;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    if (host !== "localhost" && host !== "127.0.0.1") {
+      return `${wsProto}//${host}:8000/api/v1`;
+    }
+  }
+  return envUrl || "ws://localhost:8000/api/v1";
+}
+
+export const API_BASE = resolveApiBase();
+export const WS_BASE = resolveWsBase();
 
 export const TOKEN_STORAGE_KEY = "prison360_access_token";
 
