@@ -39,8 +39,46 @@ class ASRResult:
     segments: List[ASRSegment] = field(default_factory=list)
 
 
+def decode_to_16k_mono_wav(audio_path: Path) -> Optional[Path]:
+    """Convert any audio clip to clean 16 kHz mono PCM16 WAV with gentle peak normalization for quiet mics."""
+    import tempfile
+    import wave
+    import av
+    import numpy as np
+
+    resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=16000)
+    chunks = []
+    with av.open(str(audio_path)) as container:
+        stream = next((s for s in container.streams if s.type == "audio"), None)
+        if not stream:
+            return None
+        for frame in container.decode(stream):
+            for out_frame in resampler.resample(frame):
+                chunks.append(out_frame.to_ndarray().reshape(-1))
+    if not chunks:
+        return None
+
+    pcm = np.concatenate(chunks).astype(np.float32)
+    # Gentle peak normalization ONLY when audio is noticeably quiet (laptop mics!)
+    peak = float(np.max(np.abs(pcm)))
+    if 80.0 < peak < 18000.0:
+        gain = min(8.0, 22000.0 / peak)
+        pcm = pcm * gain
+    pcm_i16 = np.clip(pcm, -32768, 32767).astype(np.int16)
+
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+    tmp_path = Path(tmp.name)
+    tmp.close()
+    with wave.open(str(tmp_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(pcm_i16.tobytes())
+    return tmp_path
+
+
 class BaseASRAdapter(ABC):
-    """Interface allowing PRISON360 to benchmark/swap Whisper, IndicWhisper, or Bhashini adapters."""
+    """Interface allowing PRISON360 to benchmark/swap Sarvam AI, Whisper, IndicWhisper, or Bhashini adapters."""
 
     @abstractmethod
     def status_info(self) -> dict:
@@ -113,41 +151,7 @@ class FasterWhisperAdapter(BaseASRAdapter):
         return self._model
 
     def _prepare_16k_mono_wav(self, audio_path: Path) -> Optional[Path]:
-        """Convert any audio clip to clean 16 kHz mono PCM16 WAV with gentle peak normalization for quiet mics."""
-        import tempfile
-        import wave
-        import av
-        import numpy as np
-
-        resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=16000)
-        chunks = []
-        with av.open(str(audio_path)) as container:
-            stream = next((s for s in container.streams if s.type == "audio"), None)
-            if not stream:
-                return None
-            for frame in container.decode(stream):
-                for out_frame in resampler.resample(frame):
-                    chunks.append(out_frame.to_ndarray().reshape(-1))
-        if not chunks:
-            return None
-
-        pcm = np.concatenate(chunks).astype(np.float32)
-        # Gentle peak normalization ONLY when audio is noticeably quiet (laptop mics!)
-        peak = float(np.max(np.abs(pcm)))
-        if 80.0 < peak < 18000.0:
-            gain = min(8.0, 22000.0 / peak)
-            pcm = pcm * gain
-        pcm_i16 = np.clip(pcm, -32768, 32767).astype(np.int16)
-
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
-        tmp_path = Path(tmp.name)
-        tmp.close()
-        with wave.open(str(tmp_path), "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(16000)
-            wf.writeframes(pcm_i16.tobytes())
-        return tmp_path
+        return decode_to_16k_mono_wav(audio_path)
 
     def transcribe_file(self, audio_path: Path, language: Optional[str] = None) -> ASRResult:
         if not self._available:
@@ -318,12 +322,41 @@ class UnavailableASRAdapter(BaseASRAdapter):
 _adapter_singleton: Optional[BaseASRAdapter] = None
 
 
+def reset_asr_adapter_cache() -> None:
+    """Clear the cached ASR adapter singleton (used after config changes or in tests)."""
+    global _adapter_singleton
+    _adapter_singleton = None
+
+
 def get_asr_adapter() -> BaseASRAdapter:
     global _adapter_singleton
     if _adapter_singleton is None:
         settings = get_settings()
-        if settings.asr_provider == "unavailable":
+        provider = (settings.asr_provider or "auto").strip().lower()
+        has_sarvam_key = bool((settings.sarvam_api_key or "").strip())
+
+        if provider == "unavailable":
             _adapter_singleton = UnavailableASRAdapter()
+        elif provider == "sarvam" or (provider == "auto" and has_sarvam_key):
+            from app.services.sarvam_asr_adapter import HybridASRAdapter, SarvamASRAdapter
+
+            sarvam = SarvamASRAdapter(
+                api_key=settings.sarvam_api_key,
+                api_url=settings.sarvam_api_url,
+                model=settings.sarvam_model,
+                mode=settings.sarvam_mode,
+                timeout_seconds=settings.sarvam_timeout_seconds,
+                max_chunk_seconds=settings.sarvam_chunk_seconds,
+            )
+            if has_sarvam_key and settings.sarvam_fallback_to_local:
+                local_fb = FasterWhisperAdapter(
+                    model_size=settings.whisper_model_size,
+                    device=settings.whisper_device,
+                    compute_type=settings.whisper_compute_type,
+                )
+                _adapter_singleton = HybridASRAdapter(primary=sarvam, fallback=local_fb)
+            else:
+                _adapter_singleton = sarvam
         else:
             _adapter_singleton = FasterWhisperAdapter(
                 model_size=settings.whisper_model_size,

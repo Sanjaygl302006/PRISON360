@@ -233,11 +233,19 @@ def intelligence_status(current_user: User = Depends(get_current_user)):
     off_ml = get_offensive_ml_classifier()
     off_ready = off_ml.is_available()
     asr_info = get_asr_adapter().status_info()
-    asr_info["multilingual_strategy"] = (
-        "Native-language transcription ONLY (task='transcribe', translation disabled). "
-        "Note: faster-whisper (small) has weak native Kannada script accuracy; "
-        "use a Kannada-specialized ASR model (e.g., IndicWhisper / IndicConformer) for accurate Kannada script."
-    )
+    if asr_info.get("provider") == "sarvam":
+        asr_info["multilingual_strategy"] = (
+            f"Native-language transcription ONLY via Sarvam AI ({asr_info.get('model_size')}, "
+            f"mode={asr_info.get('mode')}, zero English translation). "
+            "Supports Kannada, Hindi, English, Tamil, Telugu, and code-mixed speech. "
+            "Consented demo / approved deployment only — audio is sent to Sarvam AI cloud API."
+        )
+    else:
+        asr_info["multilingual_strategy"] = (
+            "Native-language transcription ONLY (task='transcribe', translation disabled). "
+            "Note: faster-whisper (small) has weak native Kannada script accuracy; "
+            "set SARVAM_API_KEY in .env to enable Sarvam AI or use a Kannada-specialized local model."
+        )
     return {
         "asr": asr_info,
         "diarization": get_diarization_adapter().status_info(),
@@ -1301,7 +1309,8 @@ async def transcribe_live_chunk(
 
     data = await file.read()
     if len(data) < 200:
-        return {"status": "SKIPPED", "engine": "faster-whisper", "items": []}
+        active_provider = get_asr_adapter().status_info().get("provider", "asr")
+        return {"status": "SKIPPED", "engine": active_provider, "items": []}
 
     ext = Path(file.filename or "chunk.webm").suffix.lower() or ".webm"
     tmp_path: Optional[Path] = None

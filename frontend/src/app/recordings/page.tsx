@@ -47,7 +47,7 @@ export default function RecordingsPage() {
   // Detail actions
   const [notice, setNotice] = useState("");
   const [reprocessing, setReprocessing] = useState(false);
-  const [asrLang, setAsrLang] = useState("en");
+  const [asrLang, setAsrLang] = useState("auto");
   const [showAddSeg, setShowAddSeg] = useState(false);
   const [segText, setSegText] = useState("");
   const [segStart, setSegStart] = useState("0");
@@ -443,10 +443,11 @@ export default function RecordingsPage() {
                           className="px-2 py-1.5 text-[12px] bg-canvas border border-canvas-border rounded-sm"
                           title="Language for Re-run Speech-to-Text"
                         >
-                          <option value="en">EN</option>
+                          <option value="auto">Auto</option>
                           <option value="kn">KN</option>
                           <option value="hi">HI</option>
-                          <option value="auto">Auto</option>
+                          <option value="en">EN</option>
+                          <option value="ta">TA</option>
                         </select>
                         <button
                           onClick={handleReprocess}

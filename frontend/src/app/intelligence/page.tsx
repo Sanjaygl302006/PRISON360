@@ -76,11 +76,22 @@ export default function IntelligencePage() {
             Speech Recognition Adapter (ASR)
           </div>
           <div className="text-lg font-semibold text-ink mt-1">
-            {String(status?.asr?.provider || "Loading…")} ({String(status?.asr?.model_size || "small")})
+            {String(status?.asr?.provider || "Loading…")} ({String(status?.asr?.model_size || "auto")})
           </div>
+          {status?.asr?.is_cloud_api ? (
+            <div className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-sm bg-[#FAF6E6] border border-[#D49A45]/40 text-[#36462E]">
+              Cloud API · Key {status.asr.api_key_configured ? "configured" : "missing"}
+              {status.asr.fallback_provider ? ` · Fallback: ${String(status.asr.fallback_provider)}` : ""}
+            </div>
+          ) : null}
           <p className="text-[12.5px] text-ink-secondary mt-2 leading-relaxed">
             {String(status?.asr?.note || "")}
           </p>
+          {Boolean(status?.asr?.privacy_notice) && (
+            <p className="text-[11px] text-[#7A5218] bg-[#FDF6E9] border border-[#D49A45]/35 rounded-sm p-2 mt-2">
+              {String(status?.asr?.privacy_notice)}
+            </p>
+          )}
           {Boolean(status?.asr?.multilingual_strategy) && (
             <p className="text-[11.5px] text-[#36462E] bg-[#FAF6E6] border border-canvas-border rounded-sm p-2 mt-2">
               {String(status?.asr?.multilingual_strategy)}

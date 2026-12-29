@@ -31,8 +31,8 @@ REPORTED_SPEECH_MARKERS = [
     "told the officer", "in my statement", "complaint that", "reported that",
     "news report", "in the news", "newspaper", "article said", "on tv", "headline",
     "according to police", "court hearing", "read in the paper",
-    "ಅವರು ಹೇಳಿದರು", "ಅವನು ಹೇಳಿದ", "ಹೇಳಿದ್ದಾನೆ", "ಸುದ್ದಿಯಲ್ಲಿ",
-    "उसने कहा", "उन्होंने बताया", "किसी ने कहा", "बोल रहा था", "समाचार में", "खबर में",
+    "ಅವರು ಹೇಳಿದರು", "ಅವನು ಹೇಳಿದ", "ಅವಳು ಹೇಳಿದಳು", "ಹೇಳಿದ್ದಾನೆ", "ಸುದ್ದಿಯಲ್ಲಿ", "ಪೇಪರ್‌ನಲ್ಲಿ", "ಟಿವಿಯಲ್ಲಿ",
+    "उसने कहा", "उन्होंने बताया", "किसी ने कहा", "बोल रहा था", "समाचार में", "खबर में", "अखबार में",
     "avanu helida", "avaru helidru", "usne kaha", "unhone bataya",
 ]
 
@@ -41,8 +41,8 @@ HYPOTHETICAL_MARKERS = [
     "in the movie", "in that film", "tv serial", "like a joke", "just joking",
     "if someone", "hypothetical", "never would", "would never", "i don't want to hurt",
     "not threatening", "don't hurt", "no violence", "stop fighting", "avoid trouble",
-    "ಸಿನಿಮಾದಲ್ಲಿ", "ತಮಾಷೆ", "ಜೋಕ್",
-    "फिल्म में", "मज़ाक", "मजाक", "अगर कोई",
+    "ಸಿನಿಮಾದಲ್ಲಿ", "ಚಿತ್ರದಲ್ಲಿ", "ತಮಾಷೆ", "ಜೋಕ್", "ಸುಮ್ಮನೆ ಹೇಳಿದೆ",
+    "फिल्म में", "मज़ाक", "मजाक", "अगर कोई", "कहानी में",
     "movie nalli", "joke maadte", "mazak tha", "film mein",
 ]
 
@@ -51,8 +51,8 @@ DIRECT_ACTION_MARKERS = [
     "tonight", "tomorrow", "right now", "when i get out", "when he comes",
     "i will", "we will", "you better", "make sure", "don't tell anyone",
     "keep quiet", "arrange", "deliver", "behind the", "at the gate",
-    "ಇಂದು ರಾತ್ರಿ", "ನಾಳೆ", "ನಾನು ಮಾಡುತ್ತೇನೆ", "ಯಾರಿಗೂ ಹೇಳಬೇಡ",
-    "आज रात", "कल", "मैं करूँगा", "किसी को मत बताना",
+    "ಇಂದು ರಾತ್ರಿ", "ನಾಳೆ", "ನಾನು ಮಾಡುತ್ತೇನೆ", "ಯಾರಿಗೂ ಹೇಳಬೇಡ", "ಈಗಲೇ", "ರೆಡಿ ಇರು", "ಸಿದ್ಧ ಇರು",
+    "आज रात", "कल", "मैं करूँगा", "किसी को मत बताना", "अभी", "तैयार रहो",
     "naale", "yaarigu helbeda", "aaj raat", "kisi ko mat batana",
 ]
 

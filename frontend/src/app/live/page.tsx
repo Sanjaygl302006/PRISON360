@@ -28,8 +28,21 @@ export default function LiveMonitoringPage() {
   const [sources, setSources] = useState<AudioSource[]>([]);
   const [selectedSourceId, setSelectedSourceId] = useState("");
   const [consentConfirmed, setConsentConfirmed] = useState(false);
-  const [speechLang, setSpeechLang] = useState("en");
-  const [chunkSeconds, setChunkSeconds] = useState(30);
+  const [speechLang, setSpeechLang] = useState("auto");
+  const [chunkSeconds, setChunkSeconds] = useState(15);
+  const [asrStatus, setAsrStatus] = useState<{
+    provider?: string;
+    model_size?: string;
+    is_cloud_api?: boolean;
+    api_key_configured?: boolean;
+    privacy_notice?: string;
+  } | null>(null);
+  const isSarvam = asrStatus?.provider === "sarvam";
+  const engineLabel = isSarvam
+    ? `Sarvam AI (${asrStatus?.model_size || "saaras:v4"})`
+    : asrStatus?.provider === "faster_whisper"
+      ? `Local faster-whisper (${asrStatus?.model_size || "small"})`
+      : "Speech-to-Text Engine";
   const [state, setState] = useState<StreamState>("DISCONNECTED");
   const [statusMessage, setStatusMessage] = useState("No live audio source connected. Confirm consent and click Connect Mic.");
   const [session, setSession] = useState<LiveSession | null>(null);
@@ -58,8 +71,8 @@ export default function LiveMonitoringPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const langRef = useRef("en");
-  const chunkSecondsRef = useRef(30);
+  const langRef = useRef("auto");
+  const chunkSecondsRef = useRef(15);
 
   useEffect(() => {
     langRef.current = speechLang;
@@ -76,6 +89,12 @@ export default function LiveMonitoringPage() {
         if (list.length > 0) setSelectedSourceId(list[0].id);
       })
       .catch(() => setSources([]));
+
+    apiFetch<{ asr?: typeof asrStatus }>("/intelligence/status")
+      .then((res) => {
+        if (res?.asr) setAsrStatus(res.asr);
+      })
+      .catch(() => {});
 
     return () => {
       isRunningRef.current = false;
@@ -147,7 +166,11 @@ export default function LiveMonitoringPage() {
   async function sendChunkToBackend(blob: Blob, liveSessionId: string, startSec: number) {
     if (blob.size < 400 || !isRunningRef.current) return;
     setState("PROCESSING");
-    setStatusMessage("Transcribing audio locally via Whisper…");
+    setStatusMessage(
+      isSarvam
+        ? `Transcribing via ${engineLabel}…`
+        : "Transcribing audio locally via Whisper…"
+    );
     try {
       const form = new FormData();
       form.append("file", new File([blob], "chunk.webm", { type: blob.type || "audio/webm" }));
@@ -179,7 +202,7 @@ export default function LiveMonitoringPage() {
         }
         if (isRunningRef.current) {
           setState("RECEIVING");
-          setStatusMessage(`Listening live (${res.engine || "local Whisper"}) — works in all browsers.`);
+          setStatusMessage(`Listening live (${res.engine || engineLabel}) — native script preserved.`);
         }
       } else if (res.note && isRunningRef.current) {
         setStatusMessage(res.note);
@@ -228,7 +251,7 @@ export default function LiveMonitoringPage() {
       return;
     }
     setState("CONNECTING");
-    setStatusMessage("Connecting microphone and starting local Whisper session…");
+    setStatusMessage(`Connecting microphone and starting ${engineLabel} session…`);
     setSegments([]);
     setAlerts([]);
     setElapsed(0);
@@ -243,7 +266,7 @@ export default function LiveMonitoringPage() {
         body: JSON.stringify({
           source_id: selectedSourceId || null,
           consent_confirmed: true,
-          notes: `Local Whisper live session (${speechLang}).`,
+          notes: `${engineLabel} live session (${speechLang}).`,
         }),
       });
       setSession(liveSession);
@@ -364,7 +387,11 @@ export default function LiveMonitoringPage() {
     <div className="space-y-6">
       <PageHeader
         title="Live Monitoring"
-        description="Local offline Whisper transcription — works in Brave, Chrome, Edge, and Firefox."
+        description={
+          isSarvam
+            ? `Native-script Indian-language transcription via ${engineLabel} — works in all browsers.`
+            : `Offline transcription via ${engineLabel} — works in Brave, Chrome, Edge, and Firefox.`
+        }
         actions={
           <div className="flex items-center gap-2.5">
             <StatusBadge status={state} />
@@ -389,6 +416,15 @@ export default function LiveMonitoringPage() {
           </div>
         }
       />
+
+      {isSarvam && (
+        <div className="p-3 bg-[#FAF6E6] border border-[#D49A45]/40 rounded-sm text-[12px] text-[#36462E] flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-[#B57B27] shrink-0" />
+          <span>
+            <strong>Cloud API Active ({engineLabel})</strong> — Consented demo mode only. Audio chunks are sent to Sarvam AI API for native-script transcription (no English translation).
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="p-3 bg-critical-soft border border-critical/35 rounded-sm text-sm text-critical-dark flex items-center gap-2">
@@ -431,10 +467,11 @@ export default function LiveMonitoringPage() {
                 disabled={isRunning}
                 className="w-full px-2.5 py-2 bg-canvas-subtle border border-canvas-border rounded-sm text-[12.5px]"
               >
-                <option value="en">English (Whisper-small)</option>
-                <option value="hi">Hindi (हिन्दी)</option>
+                <option value="auto">Auto-detect (Recommended)</option>
                 <option value="kn">Kannada (ಕನ್ನಡ)</option>
-                <option value="auto">Auto-detect</option>
+                <option value="hi">Hindi (हिन्दी)</option>
+                <option value="en">English</option>
+                <option value="ta">Tamil (தமிழ்)</option>
               </select>
             </div>
 
@@ -448,9 +485,9 @@ export default function LiveMonitoringPage() {
                 disabled={isRunning}
                 className="w-full px-2.5 py-2 bg-canvas-subtle border border-canvas-border rounded-sm text-[12.5px]"
               >
-                <option value={15}>15 seconds</option>
-                <option value={30}>30 seconds (Recommended)</option>
-                <option value={60}>60 seconds</option>
+                <option value={15}>15 seconds (Fastest)</option>
+                <option value={30}>30 seconds (Full context)</option>
+                <option value={60}>60 seconds (Auto-chunked)</option>
               </select>
             </div>
 
@@ -525,7 +562,7 @@ export default function LiveMonitoringPage() {
               <EmptyState
                 icon={ShieldCheck}
                 title={isRunning ? `Listening — ${chunkSeconds}s context window` : "No live transcript active"}
-                description={`Speak naturally — audio transcribes every ${chunkSeconds}s locally via Whisper-small so full multi-sentence context is preserved.`}
+                description={`Speak naturally — audio transcribes every ${chunkSeconds}s via ${engineLabel} in native script (no English translation).`}
               />
             ) : (
               segments.map(({ seg, det }) => (

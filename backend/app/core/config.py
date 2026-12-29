@@ -46,10 +46,19 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # AI / Speech Recognition
-    asr_provider: str = "auto"  # auto | faster_whisper | unavailable
+    asr_provider: str = "auto"  # auto | sarvam | faster_whisper | unavailable
     whisper_model_size: str = "small"
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
+
+    # Sarvam AI Cloud Speech-to-Text (opt-in via SARVAM_API_KEY; consented demo audio only)
+    sarvam_api_key: Optional[str] = None
+    sarvam_api_url: str = "https://api.sarvam.ai/speech-to-text"
+    sarvam_model: str = "saaras:v4"
+    sarvam_mode: str = "transcribe"  # transcribe | codemix | verbatim (never automatic translate)
+    sarvam_timeout_seconds: float = 45.0
+    sarvam_chunk_seconds: float = 28.0  # Sarvam REST API limit is 30s per request
+    sarvam_fallback_to_local: bool = True
 
     # Contextual Classifier
     classifier_provider: str = "contextual_rules"
