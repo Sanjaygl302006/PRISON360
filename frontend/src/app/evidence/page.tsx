@@ -6,6 +6,7 @@ import { CheckCircle2, FolderLock, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { formatBytes, formatDateTime, formatDuration } from "@/lib/format";
 import { StatusBadge } from "@/components/Badges";
+import { EmptyState } from "@/components/EmptyState";
 import type { Recording } from "@/types";
 
 export default function EvidencePage() {
@@ -42,6 +43,13 @@ export default function EvidencePage() {
       </div>
 
       <div className="bg-white border border-canvas-border rounded-sm overflow-x-auto">
+        {recordings.length === 0 ? (
+          <EmptyState
+            icon={FolderLock}
+            title="Evidence vault is empty"
+            description="Upload an authorised audio recording or save a live monitoring session to store protected evidence with SHA-256 verification."
+          />
+        ) : (
         <table className="w-full text-left text-[13px]">
           <thead className="bg-canvas text-[11px] uppercase tracking-wider text-ink-secondary border-b border-canvas-border">
             <tr>
@@ -103,6 +111,7 @@ export default function EvidencePage() {
             ))}
           </tbody>
         </table>
+        )}
       </div>
     </div>
   );

@@ -113,11 +113,11 @@ export default function ReportsPage() {
             <div className="h-[240px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={data.language_breakdown}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#262B36" />
-                  <XAxis dataKey="language" tick={{ fontSize: 11, fill: "#A1A7B3" }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#A1A7B3" }} />
-                  <Tooltip contentStyle={{ background: "#0F1115", border: "1px solid #262B36", color: "#ECECE8", fontSize: "12px" }} />
-                  <Bar dataKey="segments" fill="#43866C" radius={[2, 2, 0, 0]} barSize={32} />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2DCC5" />
+                  <XAxis dataKey="language" tick={{ fontSize: 11, fill: "#525E49" }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#525E49" }} />
+                  <Tooltip contentStyle={{ background: "#FFFFFF", border: "1px solid #E2DCC5", color: "#1D2418", fontSize: "12px" }} />
+                  <Bar dataKey="segments" fill="#4A5D3F" radius={[2, 2, 0, 0]} barSize={32} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -134,11 +134,11 @@ export default function ReportsPage() {
             <div className="h-[240px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={data.review_outcomes}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#262B36" />
-                  <XAxis dataKey="status" tick={{ fontSize: 11, fill: "#A1A7B3" }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#A1A7B3" }} />
-                  <Tooltip contentStyle={{ background: "#0F1115", border: "1px solid #262B36", color: "#ECECE8", fontSize: "12px" }} />
-                  <Bar dataKey="count" fill="#D49A45" radius={[2, 2, 0, 0]} barSize={32} />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2DCC5" />
+                  <XAxis dataKey="status" tick={{ fontSize: 11, fill: "#525E49" }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#525E49" }} />
+                  <Tooltip contentStyle={{ background: "#FFFFFF", border: "1px solid #E2DCC5", color: "#1D2418", fontSize: "12px" }} />
+                  <Bar dataKey="count" fill="#7C8D5B" radius={[2, 2, 0, 0]} barSize={32} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

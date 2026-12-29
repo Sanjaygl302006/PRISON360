@@ -102,9 +102,13 @@ class TranscriptSegmentOut(ORMBase):
     start_time_sec: float
     end_time_sec: float
     speaker_label: str
+    speaker_uncertainty: bool = True
     language_code: str
     language_label: str
+    source_language_code: Optional[str] = None
+    text_mode: str = "ORIGINAL"
     text: str
+    translated_text: Optional[str] = None
     asr_confidence: Optional[float] = None
     is_flagged: bool
     created_at: datetime
@@ -120,10 +124,13 @@ class DetectionOut(ORMBase):
     priority: str
     context_classification: str
     transcript_excerpt: str
+    surrounding_context: str = ""
+    english_translation: Optional[str] = None
     start_time_sec: float
     end_time_sec: float
     language_code: str
     confidence: Optional[float] = None
+    evidence_strength: str = "RULE_BASED_SCORE"
     explanation: str
     matched_signals: List[str] = Field(default_factory=list)
     model_name: str

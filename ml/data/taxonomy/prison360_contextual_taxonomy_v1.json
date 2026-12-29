@@ -1,0 +1,24 @@
+{
+  "taxonomy_id": "prison360-contextual-v1",
+  "version": "1.0.0",
+  "description": "Specialised contextual conversation-analysis taxonomy for PRISON360. Decision-support review recommendations only — never determines guilt, identity, or dangerousness.",
+  "data_source_separation_policy": [
+    "PUBLIC_DATASET (e.g., DravidianCodeMix CC-BY-4.0 — proxy tasks only, never prison-threat ground truth)",
+    "MANUALLY_ANNOTATED_AUTHORISED (consented or authorised human-reviewed prison-domain conversations)",
+    "SYNTHETIC_DEVELOPMENT_ONLY (unit tests & schema checks only — never reported in evaluation metrics)",
+    "REAL_WORLD_AUTHORISED_EVAL (strictly held-out final evaluation set)"
+  ],
+  "classes": [
+    {"code": "THREAT_OF_VIOLENCE", "description": "Direct or implied threat of physical harm against a person or staff.", "default_review_priority": "CRITICAL"},
+    {"code": "ESCAPE_DISCUSSION", "description": "References to breaching perimeter, locks, blind spots, or flight planning.", "default_review_priority": "CRITICAL"},
+    {"code": "EXTORTION_BLACKMAIL", "description": "Coercive demands for money, silence, or favours backed by leverage or threat.", "default_review_priority": "HIGH"},
+    {"code": "BRIBERY_CORRUPTION", "description": "Improper payment offers/demands involving guards, officials, or witnesses.", "default_review_priority": "HIGH"},
+    {"code": "COORDINATED_HARMFUL_ACTIVITY", "description": "Multi-step coordination cues between external contacts and inside actors.", "default_review_priority": "HIGH"},
+    {"code": "CONTRABAND_DISCUSSION", "description": "Requests or plans involving prohibited items (phones, SIMs, weapons, drugs).", "default_review_priority": "HIGH"},
+    {"code": "ROUTINE_CONVERSATION", "description": "Ordinary personal, family, administrative, medical, or legal talk.", "default_review_priority": "INFO"},
+    {"code": "HYPOTHETICAL_OR_FICTIONAL", "description": "Movies, TV serials, jokes, metaphors, or negated discussions.", "default_review_priority": "LOW"},
+    {"code": "NEWS_OR_REPORTED_SPEECH", "description": "Quoting someone else, reading news reports, or filing a complaint.", "default_review_priority": "LOW"},
+    {"code": "UNCERTAIN_NEEDS_REVIEW", "description": "Ambiguous idioms, low-confidence model outputs, or insufficient context.", "default_review_priority": "MEDIUM"}
+  ]
+}
+

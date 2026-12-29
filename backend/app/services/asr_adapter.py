@@ -26,6 +26,9 @@ class ASRSegment:
     confidence: Optional[float] = None
     detected_language: Optional[str] = None
     speaker_label: str = "Speaker Unknown"
+    speaker_uncertainty: bool = True
+    text_mode: str = "ORIGINAL"  # ORIGINAL | ENGLISH_TRANSLATION | UNCERTAIN
+    translated_text: Optional[str] = None
 
 
 @dataclass
@@ -36,8 +39,46 @@ class ASRResult:
     segments: List[ASRSegment] = field(default_factory=list)
 
 
+def decode_to_16k_mono_wav(audio_path: Path) -> Optional[Path]:
+    """Convert any audio clip to clean 16 kHz mono PCM16 WAV with gentle peak normalization for quiet mics."""
+    import tempfile
+    import wave
+    import av
+    import numpy as np
+
+    resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=16000)
+    chunks = []
+    with av.open(str(audio_path)) as container:
+        stream = next((s for s in container.streams if s.type == "audio"), None)
+        if not stream:
+            return None
+        for frame in container.decode(stream):
+            for out_frame in resampler.resample(frame):
+                chunks.append(out_frame.to_ndarray().reshape(-1))
+    if not chunks:
+        return None
+
+    pcm = np.concatenate(chunks).astype(np.float32)
+    # Gentle peak normalization ONLY when audio is noticeably quiet (laptop mics!)
+    peak = float(np.max(np.abs(pcm)))
+    if 80.0 < peak < 18000.0:
+        gain = min(8.0, 22000.0 / peak)
+        pcm = pcm * gain
+    pcm_i16 = np.clip(pcm, -32768, 32767).astype(np.int16)
+
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+    tmp_path = Path(tmp.name)
+    tmp.close()
+    with wave.open(str(tmp_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(pcm_i16.tobytes())
+    return tmp_path
+
+
 class BaseASRAdapter(ABC):
-    """Interface allowing PRISON360 to benchmark/swap Whisper, IndicWhisper, or Bhashini adapters."""
+    """Interface allowing PRISON360 to benchmark/swap Sarvam AI, Whisper, IndicWhisper, or Bhashini adapters."""
 
     @abstractmethod
     def status_info(self) -> dict:
@@ -110,41 +151,7 @@ class FasterWhisperAdapter(BaseASRAdapter):
         return self._model
 
     def _prepare_16k_mono_wav(self, audio_path: Path) -> Optional[Path]:
-        """Convert any audio clip to clean 16 kHz mono PCM16 WAV with gentle peak normalization for quiet mics."""
-        import tempfile
-        import wave
-        import av
-        import numpy as np
-
-        resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=16000)
-        chunks = []
-        with av.open(str(audio_path)) as container:
-            stream = next((s for s in container.streams if s.type == "audio"), None)
-            if not stream:
-                return None
-            for frame in container.decode(stream):
-                for out_frame in resampler.resample(frame):
-                    chunks.append(out_frame.to_ndarray().reshape(-1))
-        if not chunks:
-            return None
-
-        pcm = np.concatenate(chunks).astype(np.float32)
-        # Gentle peak normalization ONLY when audio is noticeably quiet (laptop mics!)
-        peak = float(np.max(np.abs(pcm)))
-        if 80.0 < peak < 18000.0:
-            gain = min(8.0, 22000.0 / peak)
-            pcm = pcm * gain
-        pcm_i16 = np.clip(pcm, -32768, 32767).astype(np.int16)
-
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
-        tmp_path = Path(tmp.name)
-        tmp.close()
-        with wave.open(str(tmp_path), "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(16000)
-            wf.writeframes(pcm_i16.tobytes())
-        return tmp_path
+        return decode_to_16k_mono_wav(audio_path)
 
     def transcribe_file(self, audio_path: Path, language: Optional[str] = None) -> ASRResult:
         if not self._available:
@@ -153,46 +160,86 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 engine="faster_whisper (unavailable)",
                 note=self._init_error or "faster-whisper package is not installed.",
             )
+        if not audio_path.exists():
+            return ASRResult(
+                status="FAILED",
+                engine=f"faster-whisper ({self.model_size})",
+                note="Audio file does not exist on disk.",
+            )
+        if audio_path.stat().st_size < 100:
+            return ASRResult(
+                status="FAILED",
+                engine=f"faster-whisper ({self.model_size})",
+                note="Audio file is empty or too small to contain speech.",
+            )
         wav_path: Optional[Path] = None
         try:
             model = self._load_model()
             try:
                 wav_path = self._prepare_16k_mono_wav(audio_path)
-            except Exception:
-                wav_path = None
-            target_path = wav_path if wav_path else audio_path
+            except Exception as exc:
+                return ASRResult(
+                    status="FAILED",
+                    engine=f"faster-whisper ({self.model_size})",
+                    note=f"Audio decoding failed (corrupted or unsupported format): {str(exc)[:180]}",
+                )
+            if wav_path is None:
+                return ASRResult(
+                    status="FAILED",
+                    engine=f"faster-whisper ({self.model_size})",
+                    note="No decodable audio stream found in file (empty or unsupported container).",
+                )
+            # Check decoded duration safely before running inference
+            import wave
+            with wave.open(str(wav_path), "rb") as _wf:
+                decoded_dur = _wf.getnframes() / float(_wf.getframerate() or 16000)
+            if decoded_dur < 0.2:
+                return ASRResult(
+                    status="COMPLETED",
+                    engine=f"faster-whisper ({self.model_size})",
+                    note=f"Audio duration ({decoded_dur:.2f}s) is too short to transcribe speech.",
+                    segments=[],
+                )
+            target_path = wav_path
+
+            # Native-language transcription ONLY (no automatic English translation).
+            # Kannada/Hindi keep source-language decoding directly via task="transcribe".
+            use_translate = False
+            task_mode = "transcribe"
+            is_indic = language in ("kn", "hi")
 
             kwargs = {
                 "beam_size": 5,
                 "temperature": 0.0,
                 "repetition_penalty": 1.25,
                 "no_repeat_ngram_size": 3,
-                "vad_filter": True,
-                "vad_parameters": {"min_silence_duration_ms": 400},
+                "vad_filter": False if is_indic else True,
                 "condition_on_previous_text": False,
-                "no_speech_threshold": 0.6,
-                "compression_ratio_threshold": 2.0,
-                "task": "transcribe",
+                "no_speech_threshold": 0.65 if is_indic else 0.6,
+                "compression_ratio_threshold": 2.2 if is_indic else 2.0,
+                "task": task_mode,
             }
+            if not is_indic:
+                kwargs["vad_parameters"] = {"min_silence_duration_ms": 400}
             if language and language not in ("auto", "und"):
                 kwargs["language"] = language
-                # Guide decoder toward the target Unicode script (prevents Urdu/Tamil script drift)
-                if language == "kn":
-                    kwargs["initial_prompt"] = "ಇದು ಕನ್ನಡ ಭಾಷೆಯ ಸಂಭಾಷಣೆ. ನಮಸ್ಕಾರ, ನಾಳೆ ಮನೆಗೆ ಬನ್ನಿ."
-                elif language == "hi":
-                    kwargs["initial_prompt"] = "यह हिंदी भाषा की बातचीत है। नमस्ते, कल आइए।"
+
             segments_iter, info = model.transcribe(str(target_path), **kwargs)
+            max_nsp = 0.65 if is_indic else 0.55
+            min_logprob = -1.55 if is_indic else -1.0
+            max_cr = 2.2 if is_indic else 2.1
+
             segments: List[ASRSegment] = []
             for seg in segments_iter:
                 txt = (seg.text or "").strip()
                 if not txt or len(txt) < 2:
                     continue
-                # Hard anti-hallucination guards against Whisper-tiny silence/noise loops
-                if getattr(seg, "no_speech_prob", 0.0) > 0.55:
+                # Hard anti-hallucination guards against Whisper silence/noise loops
+                if getattr(seg, "no_speech_prob", 0.0) > max_nsp:
                     continue
-                if getattr(seg, "avg_logprob", 0.0) < -1.0:
+                if getattr(seg, "avg_logprob", 0.0) < min_logprob:
                     continue
-                if getattr(seg, "compression_ratio", 0.0) > 2.1:
+                if getattr(seg, "compression_ratio", 0.0) > max_cr:
                     continue
                 words = [w.strip(".,!?;:\"'").lower() for w in txt.split() if w.strip(".,!?;:\"'")]
                 if len(words) >= 4 and len(set(words)) <= max(1, len(words) // 3):
@@ -207,20 +254,32 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 if getattr(seg, "avg_logprob", None) is not None:
                     import math
                     conf = round(max(0.05, min(0.99, math.exp(seg.avg_logprob))), 2)
+                src_lang = language if (language and language not in ("auto", "und")) else getattr(info, "language", "und")
                 segments.append(
                     ASRSegment(
                         start_time_sec=round(float(seg.start), 2),
                         end_time_sec=round(float(seg.end), 2),
                         text=txt,
                         confidence=conf,
-                        detected_language=getattr(info, "language", None),
+                        detected_language=src_lang,
                         speaker_label="Speaker 1",
+                        speaker_uncertainty=True,
+                        text_mode="ORIGINAL",
+                        translated_text=None,
                     )
                 )
+            # Assign lightweight anonymous speaker-turn heuristic (always speaker_uncertainty=True)
+            if segments and wav_path is not None:
+                from app.services.diarization_adapter import get_diarization_adapter
+                get_diarization_adapter().assign_turns(wav_path, segments)
+
+            engine_label = f"faster-whisper ({self.model_size})"
+            mode_note = f" Native transcription only (no translation). Source language: {language or getattr(info, 'language', 'und')}."
+            long_note = " Warning: long recording (>30 min) processed synchronously." if decoded_dur > 1800 else ""
             return ASRResult(
                 status="COMPLETED",
-                engine=f"faster-whisper ({self.model_size})",
-                note=f"Transcribed {len(segments)} segment(s). Primary detected language: {getattr(info, 'language', 'und')}.",
+                engine=engine_label,
+                note=f"Transcribed {len(segments)} segment(s).{mode_note}{long_note}",
                 segments=segments,
             )
         except Exception as exc:
@@ -263,12 +322,41 @@ class UnavailableASRAdapter(BaseASRAdapter):
 _adapter_singleton: Optional[BaseASRAdapter] = None
 
 
+def reset_asr_adapter_cache() -> None:
+    """Clear the cached ASR adapter singleton (used after config changes or in tests)."""
+    global _adapter_singleton
+    _adapter_singleton = None
+
+
 def get_asr_adapter() -> BaseASRAdapter:
     global _adapter_singleton
     if _adapter_singleton is None:
         settings = get_settings()
-        if settings.asr_provider == "unavailable":
+        provider = (settings.asr_provider or "auto").strip().lower()
+        has_sarvam_key = bool((settings.sarvam_api_key or "").strip())
+
+        if provider == "unavailable":
             _adapter_singleton = UnavailableASRAdapter()
+        elif provider == "sarvam" or (provider == "auto" and has_sarvam_key):
+            from app.services.sarvam_asr_adapter import HybridASRAdapter, SarvamASRAdapter
+
+            sarvam = SarvamASRAdapter(
+                api_key=settings.sarvam_api_key,
+                api_url=settings.sarvam_api_url,
+                model=settings.sarvam_model,
+                mode=settings.sarvam_mode,
+                timeout_seconds=settings.sarvam_timeout_seconds,
+                max_chunk_seconds=settings.sarvam_chunk_seconds,
+            )
+            if has_sarvam_key and settings.sarvam_fallback_to_local:
+                local_fb = FasterWhisperAdapter(
+                    model_size=settings.whisper_model_size,
+                    device=settings.whisper_device,
+                    compute_type=settings.whisper_compute_type,
+                )
+                _adapter_singleton = HybridASRAdapter(primary=sarvam, fallback=local_fb)
+            else:
+                _adapter_singleton = sarvam
         else:
             _adapter_singleton = FasterWhisperAdapter(
                 model_size=settings.whisper_model_size,

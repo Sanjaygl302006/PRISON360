@@ -252,9 +252,13 @@ class TranscriptSegment(Base):
     start_time_sec: Mapped[float] = mapped_column(Float, default=0.0)
     end_time_sec: Mapped[float] = mapped_column(Float, default=0.0)
     speaker_label: Mapped[str] = mapped_column(String(60), default="Speaker Unknown")
+    speaker_uncertainty: Mapped[bool] = mapped_column(Boolean, default=True)
     language_code: Mapped[str] = mapped_column(String(20), default="und")  # kn | en | hi | kn-en | hi-en | kn-hi-en | und
     language_label: Mapped[str] = mapped_column(String(60), default="Undetermined")
+    source_language_code: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    text_mode: Mapped[str] = mapped_column(String(30), default="ORIGINAL")  # ORIGINAL | ENGLISH_TRANSLATION | UNCERTAIN
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    translated_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     asr_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     is_flagged: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -316,10 +320,13 @@ class Detection(Base):
         String(40), default="DIRECT_INDICATOR"
     )  # DIRECT_INDICATOR | REPORTED_SPEECH | HYPOTHETICAL | ROUTINE_CONTEXT
     transcript_excerpt: Mapped[str] = mapped_column(Text, nullable=False)
+    surrounding_context: Mapped[str] = mapped_column(Text, default="")
+    english_translation: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     start_time_sec: Mapped[float] = mapped_column(Float, default=0.0)
     end_time_sec: Mapped[float] = mapped_column(Float, default=0.0)
     language_code: Mapped[str] = mapped_column(String(20), default="und")
     confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    evidence_strength: Mapped[str] = mapped_column(String(40), default="RULE_BASED_SCORE")
     explanation: Mapped[str] = mapped_column(Text, default="")
     matched_signals: Mapped[list] = mapped_column(JSON, default=list)
     model_name: Mapped[str] = mapped_column(String(80), default="contextual-rules-v1")
