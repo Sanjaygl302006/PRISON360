@@ -162,10 +162,10 @@ export default function IntelligencePage() {
       </section>
 
       {/* Ethical Guardrails */}
-      <div className="bg-obsidian text-[#DCE0E5] p-5 rounded-sm border border-obsidian-border flex items-start gap-3">
-        <ShieldCheck className="w-5 h-5 text-amberx shrink-0 mt-0.5" />
+      <div className="bg-[#FAF6E6] text-[#1D2418] p-5 rounded-sm border border-[#E2DCC5] flex items-start gap-3">
+        <ShieldCheck className="w-5 h-5 text-[#4A5D3F] shrink-0 mt-0.5" />
         <div className="text-[12.5px] leading-relaxed">
-          <div className="font-semibold text-white">Responsible AI Guardrails</div>
+          <div className="font-semibold text-[#36462E]">Responsible AI Guardrails</div>
           PRISON360 never infers guilt, dangerousness, emotional state, or identity from voice acoustics. Voice characteristics are not treated as proof of identity. Every alert is a preliminary indicator that requires verification by an authorised officer.
         </div>
       </div>

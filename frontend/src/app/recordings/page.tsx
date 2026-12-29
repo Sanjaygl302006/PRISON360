@@ -47,6 +47,7 @@ export default function RecordingsPage() {
   // Detail actions
   const [notice, setNotice] = useState("");
   const [reprocessing, setReprocessing] = useState(false);
+  const [asrLang, setAsrLang] = useState("en");
   const [showAddSeg, setShowAddSeg] = useState(false);
   const [segText, setSegText] = useState("");
   const [segStart, setSegStart] = useState("0");
@@ -147,7 +148,10 @@ export default function RecordingsPage() {
     setReprocessing(true);
     setNotice("");
     try {
-      const updated = await apiFetch<RecordingDetail>(`/recordings/${selected.id}/reprocess`, { method: "POST" });
+      const updated = await apiFetch<RecordingDetail>(
+        `/recordings/${selected.id}/reprocess?language=${encodeURIComponent(asrLang)}`,
+        { method: "POST" }
+      );
       setSelected(updated);
       await loadList();
       setNotice(updated.processing_note || "Transcription updated.");
@@ -423,14 +427,27 @@ export default function RecordingsPage() {
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {selected.has_audio_file && (
-                      <button
-                        onClick={handleReprocess}
-                        disabled={reprocessing}
-                        title="Re-run Speech-to-Text"
-                        className="p-2 bg-canvas border border-canvas-border hover:border-obsidian rounded-sm text-ink disabled:opacity-40"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${reprocessing ? "animate-spin" : ""}`} />
-                      </button>
+                      <>
+                        <select
+                          value={asrLang}
+                          onChange={(e) => setAsrLang(e.target.value)}
+                          className="px-2 py-1.5 text-[12px] bg-canvas border border-canvas-border rounded-sm"
+                          title="Language for Re-run Speech-to-Text"
+                        >
+                          <option value="en">EN</option>
+                          <option value="kn">KN</option>
+                          <option value="hi">HI</option>
+                          <option value="auto">Auto</option>
+                        </select>
+                        <button
+                          onClick={handleReprocess}
+                          disabled={reprocessing}
+                          title="Re-run Speech-to-Text"
+                          className="p-2 bg-canvas border border-canvas-border hover:border-obsidian rounded-sm text-ink disabled:opacity-40"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${reprocessing ? "animate-spin" : ""}`} />
+                        </button>
+                      </>
                     )}
                     <button
                       onClick={handleVerify}

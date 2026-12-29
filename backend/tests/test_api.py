@@ -42,6 +42,7 @@ def test_language_identification():
     assert identify_segment_language("Please bring the family papers tomorrow morning.").code == "en"
     assert identify_segment_language("ನಮಸ್ಕಾರ ನಾಳೆ ಬನ್ನಿ").code == "kn"
     assert identify_segment_language("नमस्ते कल सुबह आना").code == "hi"
+    assert identify_segment_language("வணக்கம் நாளை வாருங்கள்").code == "ta"
     assert identify_segment_language("ನಮಸ್ಕಾರ tomorrow morning gate ಬಳಿ ಬನ್ನಿ").code == "kn-en"
     assert identify_segment_language("कल visit के time आना है").code == "hi-en"
 
