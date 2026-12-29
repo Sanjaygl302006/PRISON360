@@ -169,7 +169,7 @@ def test_cross_prison_alert_incident_evidence_and_csv_isolation():
             assert client.get(f"/api/v1/incidents/{inc1.id}", headers=h).status_code == 403
             assert client.patch(f"/api/v1/incidents/{inc1.id}", headers=h, json={"status": "ESCALATED"}).status_code == 403
             assert client.get(f"/api/v1/incidents/{inc1.id}/report.pdf", headers=h).status_code == 403
-            assert client.post(f"/api/v1/recordings/{rec1.id}/evidence-notes", headers=h, json={"note": "Cross prison note"}).status_code == 403
+            assert client.post(f"/api/v1/recordings/{rec1.id}/notes", headers=h, json={"note": "Cross prison note"}).status_code == 403
 
             csv_res = client.get("/api/v1/reports/export.csv", headers=h)
             assert csv_res.status_code == 200
@@ -185,12 +185,7 @@ def test_alembic_upgrade_on_temp_db(tmp_path: Path):
     cfg.set_main_option("script_location", str(backend_dir / "alembic"))
     cfg.set_main_option("sqlalchemy.url", f"sqlite:///{temp_db.as_posix()}")
 
-    # Run upgrade via direct engine URL override
-    eng = create_engine(f"sqlite:///{temp_db.as_posix()}")
-    with eng.begin() as conn:
-        cfg.attributes["connection"] = conn
-        command.upgrade(cfg, "head")
-    eng.dispose()
+    command.upgrade(cfg, "head")
 
     eng2 = create_engine(f"sqlite:///{temp_db.as_posix()}")
     tables = set(inspect(eng2).get_table_names())
