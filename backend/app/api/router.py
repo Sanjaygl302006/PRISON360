@@ -1220,6 +1220,85 @@ def stop_live_session(
     return LiveSessionOut.model_validate(session)
 
 
+@api_router.post("/live/sessions/{session_id}/transcribe-chunk", tags=["Live Monitoring"])
+async def transcribe_live_chunk(
+    session_id: str,
+    file: UploadFile = File(...),
+    language: str = Form("auto"),
+    start_time_sec: float = Form(0.0),
+    current_user: User = Depends(require_permissions("live:monitor")),
+    db: Session = Depends(get_db),
+):
+    """Transcribe a live browser audio chunk locally via faster-whisper (works in ALL browsers including Brave)."""
+    import tempfile
+
+    session = db.query(LiveSession).filter(LiveSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Live session not found.")
+
+    data = await file.read()
+    if len(data) < 200:
+        return {"status": "SKIPPED", "engine": "faster-whisper", "items": []}
+
+    ext = Path(file.filename or "chunk.webm").suffix.lower() or ".webm"
+    tmp_path: Optional[Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp:
+            tmp.write(data)
+            tmp_path = Path(tmp.name)
+
+        lang_arg = None if language in ("auto", "", "und") else language.split("-")[0]
+        asr_res = get_asr_adapter().transcribe_file(tmp_path, language=lang_arg)
+    finally:
+        if tmp_path and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except Exception:
+                pass
+
+    if asr_res.status != "COMPLETED":
+        return {"status": asr_res.status, "engine": asr_res.engine, "note": asr_res.note, "items": []}
+
+    session.chunks_received += 1
+    session.bytes_received += len(data)
+    session.status = "PROCESSING"
+
+    idx = db.query(func.count(TranscriptSegment.id)).filter(TranscriptSegment.live_session_id == session.id).scalar() or 0
+    names = _user_name_map(db)
+    items = []
+    created_alerts: List[Alert] = []
+
+    for seg_data in asr_res.segments:
+        txt = seg_data.text.strip()
+        if not txt:
+            continue
+        seg, det, alert, inc = analyze_and_persist_segment(
+            db=db,
+            text=txt,
+            start_time_sec=start_time_sec + seg_data.start_time_sec,
+            end_time_sec=start_time_sec + seg_data.end_time_sec,
+            speaker_label="Speaker 1",
+            asr_confidence=seg_data.confidence,
+            live_session=session,
+            segment_index=idx,
+            is_demo_data=False,
+        )
+        idx += 1
+        if alert:
+            created_alerts.append(alert)
+        items.append({
+            "segment": TranscriptSegmentOut.model_validate(seg).model_dump(mode="json"),
+            "detection": DetectionOut.model_validate(det).model_dump(mode="json"),
+            "alert": _serialize_alert(alert, names).model_dump(mode="json") if alert else None,
+        })
+
+    db.commit()
+    for alert in created_alerts:
+        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"))
+
+    return {"status": "COMPLETED", "engine": asr_res.engine, "items": items}
+
+
 @api_router.post("/live/sessions/{session_id}/segment", tags=["Live Monitoring"])
 async def submit_live_segment(
     session_id: str,

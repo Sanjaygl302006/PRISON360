@@ -42,7 +42,9 @@ def inspect_audio_metadata(audio_path: Path) -> Tuple[float, Optional[int], Opti
             elif audio_stream.duration and audio_stream.time_base:
                 duration = round(float(audio_stream.duration * audio_stream.time_base), 2)
 
-            peaks = _extract_av_peaks(container, audio_stream, bars=72)
+            peaks, decoded_duration = _extract_av_peaks(container, audio_stream, bars=72)
+            if duration <= 0.0 and decoded_duration > 0.0:
+                duration = decoded_duration
             return duration, sample_rate, channels, peaks
     except Exception:
         return 0.0, None, None, []
@@ -76,24 +78,31 @@ def _extract_wav_peaks(wf: wave.Wave_read, n_frames: int, channels: int, sampwid
     return peaks
 
 
-def _extract_av_peaks(container, audio_stream, bars: int = 72) -> List[float]:
+def _extract_av_peaks(container, audio_stream, bars: int = 72) -> Tuple[List[float], float]:
     import numpy as np
 
     bucket_peaks: List[float] = []
+    total_samples = 0
+    sample_rate = audio_stream.rate or 0
     for frame in container.decode(audio_stream):
         arr = frame.to_ndarray()
         if arr.size == 0:
             continue
+        total_samples += getattr(frame, "samples", 0) or 0
+        if getattr(frame, "sample_rate", None):
+            sample_rate = frame.sample_rate
         peak = float(np.max(np.abs(arr)))
         # Normalize int16-like arrays vs float arrays
         if arr.dtype.kind == "i":
             peak = peak / 32768.0
         bucket_peaks.append(min(1.0, peak))
-        if len(bucket_peaks) >= 4000:
+        if len(bucket_peaks) >= 40000:
             break
 
+    decoded_duration = round(total_samples / float(sample_rate), 2) if (sample_rate > 0 and total_samples > 0) else 0.0
+
     if not bucket_peaks:
-        return []
+        return [], decoded_duration
     step = max(1, len(bucket_peaks) // bars)
     result: List[float] = []
     for i in range(0, len(bucket_peaks), step):
@@ -101,5 +110,5 @@ def _extract_av_peaks(container, audio_stream, bars: int = 72) -> List[float]:
         result.append(round(max(chunk), 3))
         if len(result) >= bars:
             break
-    return result
+    return result, decoded_duration
 

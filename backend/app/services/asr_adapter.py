@@ -44,7 +44,7 @@ class BaseASRAdapter(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def transcribe_file(self, audio_path: Path) -> ASRResult:
+    def transcribe_file(self, audio_path: Path, language: Optional[str] = None) -> ASRResult:
         raise NotImplementedError
 
 
@@ -109,21 +109,74 @@ class FasterWhisperAdapter(BaseASRAdapter):
         )
         return self._model
 
-    def transcribe_file(self, audio_path: Path) -> ASRResult:
+    def _prepare_16k_mono_wav(self, audio_path: Path) -> Optional[Path]:
+        """Convert any audio clip to clean 16 kHz mono PCM16 WAV with gentle peak normalization for quiet mics."""
+        import tempfile
+        import wave
+        import av
+        import numpy as np
+
+        resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=16000)
+        chunks = []
+        with av.open(str(audio_path)) as container:
+            stream = next((s for s in container.streams if s.type == "audio"), None)
+            if not stream:
+                return None
+            for frame in container.decode(stream):
+                for out_frame in resampler.resample(frame):
+                    chunks.append(out_frame.to_ndarray().reshape(-1))
+        if not chunks:
+            return None
+
+        pcm = np.concatenate(chunks).astype(np.float32)
+        # Gentle peak normalization ONLY when audio is noticeably quiet (laptop mics!)
+        peak = float(np.max(np.abs(pcm)))
+        if 80.0 < peak < 18000.0:
+            gain = min(8.0, 22000.0 / peak)
+            pcm = pcm * gain
+        pcm_i16 = np.clip(pcm, -32768, 32767).astype(np.int16)
+
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+        tmp_path = Path(tmp.name)
+        tmp.close()
+        with wave.open(str(tmp_path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(16000)
+            wf.writeframes(pcm_i16.tobytes())
+        return tmp_path
+
+    def transcribe_file(self, audio_path: Path, language: Optional[str] = None) -> ASRResult:
         if not self._available:
             return ASRResult(
                 status="TRANSCRIPTION_PENDING",
                 engine="faster_whisper (unavailable)",
                 note=self._init_error or "faster-whisper package is not installed.",
             )
+        wav_path: Optional[Path] = None
         try:
             model = self._load_model()
-            segments_iter, info = model.transcribe(
-                str(audio_path),
-                beam_size=5,
-                vad_filter=True,
-                task="transcribe",
-            )
+            try:
+                wav_path = self._prepare_16k_mono_wav(audio_path)
+            except Exception:
+                wav_path = None
+            target_path = wav_path if wav_path else audio_path
+
+            kwargs = {
+                "beam_size": 5,
+                "temperature": 0.0,
+                "repetition_penalty": 1.25,
+                "no_repeat_ngram_size": 3,
+                "vad_filter": True,
+                "vad_parameters": {"min_silence_duration_ms": 400},
+                "condition_on_previous_text": False,
+                "no_speech_threshold": 0.6,
+                "compression_ratio_threshold": 2.0,
+                "task": "transcribe",
+            }
+            if language and language not in ("auto", "und"):
+                kwargs["language"] = language
+            segments_iter, info = model.transcribe(str(target_path), **kwargs)
             segments: List[ASRSegment] = []
             for seg in segments_iter:
                 txt = (seg.text or "").strip()
@@ -131,7 +184,6 @@ class FasterWhisperAdapter(BaseASRAdapter):
                     continue
                 conf = None
                 if getattr(seg, "avg_logprob", None) is not None:
-                    # Convert log-probability heuristically to [0, 1] display confidence
                     import math
                     conf = round(max(0.05, min(0.99, math.exp(seg.avg_logprob))), 2)
                 segments.append(
@@ -141,7 +193,7 @@ class FasterWhisperAdapter(BaseASRAdapter):
                         text=txt,
                         confidence=conf,
                         detected_language=getattr(info, "language", None),
-                        speaker_label="Speaker Unknown",
+                        speaker_label="Speaker 1",
                     )
                 )
             return ASRResult(
@@ -160,6 +212,12 @@ class FasterWhisperAdapter(BaseASRAdapter):
                     f"Detail: {str(exc)[:220]}. Audio is safely stored and ready for manual transcript submission or local model retry."
                 ),
             )
+        finally:
+            if wav_path and wav_path.exists():
+                try:
+                    wav_path.unlink()
+                except Exception:
+                    pass
 
 
 class UnavailableASRAdapter(BaseASRAdapter):
@@ -173,7 +231,7 @@ class UnavailableASRAdapter(BaseASRAdapter):
             "note": "ASR provider disabled by configuration (ASR_PROVIDER=unavailable).",
         }
 
-    def transcribe_file(self, audio_path: Path) -> ASRResult:
+    def transcribe_file(self, audio_path: Path, language: Optional[str] = None) -> ASRResult:
         return ASRResult(
             status="TRANSCRIPTION_PENDING",
             engine="none",

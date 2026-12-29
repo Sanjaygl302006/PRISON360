@@ -56,6 +56,7 @@ export default function RecordingsPage() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
+  const [mediaDuration, setMediaDuration] = useState(0);
   const stopAtRef = useRef<number | null>(null);
 
   const loadList = useCallback(async () => {
@@ -224,7 +225,7 @@ export default function RecordingsPage() {
           }}
           className="inline-flex items-center gap-2 px-4 py-2 bg-obsidian hover:bg-obsidian-soft text-white text-[13px] font-medium rounded-sm transition-colors shrink-0"
         >
-          <Upload className="w-4 h-4 text-amberx" /> Upload Audio
+          <Upload className="w-4 h-4 text-white" /> Upload Audio
         </button>
       </div>
 
@@ -461,6 +462,14 @@ export default function RecordingsPage() {
                     <audio
                       ref={audioRef}
                       src={protectedAudioUrl(selected.id)}
+                      onLoadedMetadata={(e) => {
+                        const d = e.currentTarget.duration;
+                        if (Number.isFinite(d) && d > 0) setMediaDuration(d);
+                      }}
+                      onDurationChange={(e) => {
+                        const d = e.currentTarget.duration;
+                        if (Number.isFinite(d) && d > 0) setMediaDuration(d);
+                      }}
                       onTimeUpdate={(e) => {
                         const t = (e.target as HTMLAudioElement).currentTime;
                         setCurrentTime(t);
@@ -515,7 +524,7 @@ export default function RecordingsPage() {
                     </div>
 
                     <span className="font-mono text-[12px] text-[#525E49] tabular-nums shrink-0">
-                      {formatDuration(currentTime)} / {formatDuration(selected.duration_seconds)}
+                      {formatDuration(currentTime)} / {formatDuration(selected.duration_seconds > 0 ? selected.duration_seconds : mediaDuration)}
                     </span>
                   </div>
 

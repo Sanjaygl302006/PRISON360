@@ -149,15 +149,15 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 scores[rule.category_code] = scores.get(rule.category_code, 0.0) + float(rule.weight)
                 matched_by_cat.setdefault(rule.category_code, []).append(rule.phrase)
 
-        # Remove routine if no rule signals matched — check approved ML offensive baseline next
+        # Remove routine if no rule signals matched — check approved ML offensive baseline on Kannada/code-mixed text only
         if not scores:
-            if not hypothetical_marker and not reported_marker and "ABUSE" in categories and language_code in ("kn-en", "kn", "en", "und"):
+            if not hypothetical_marker and not reported_marker and "ABUSE" in categories and language_code in ("kn-en", "kn"):
                 from app.services.ml_offensive_adapter import get_offensive_ml_classifier
 
                 ml_pred = get_offensive_ml_classifier().predict(text)
                 if ml_pred is not None:
                     ml_label, margin = ml_pred
-                    if ml_label.startswith("Offensive_") and margin >= 0.15:
+                    if ml_label.startswith("Offensive_") and margin >= 0.35:
                         cat = categories["ABUSE"]
                         return ClassificationOutput(
                             category_code="ABUSE",
