@@ -16,6 +16,7 @@ from typing import Tuple
 from app.core.config import get_settings
 
 ALLOWED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac"}
+ALLOWED_EVIDENCE_EXTENSIONS = ALLOWED_AUDIO_EXTENSIONS | {".pdf", ".txt", ".json", ".csv", ".png", ".jpg", ".jpeg"}
 
 
 def validate_audio_signature(data: bytes, ext: str) -> bool:
@@ -35,6 +36,30 @@ def validate_audio_signature(data: bytes, ext: str) -> bool:
         return data[:4] == b"\x1a\x45\xdf\xa3"
     if ext == ".m4a":
         return len(data) >= 8 and data[4:8] == b"ftyp"
+    return False
+
+
+def validate_evidence_signature(data: bytes, ext: str) -> bool:
+    """Validate evidence file magic-byte / content signature against declared extension."""
+    if not data:
+        return False
+    ext = ext.lower()
+    if ext in ALLOWED_AUDIO_EXTENSIONS:
+        return validate_audio_signature(data, ext)
+    if ext == ".pdf":
+        return data[:5] == b"%PDF-"
+    if ext == ".png":
+        return data[:8] == b"\x89PNG\r\n\x1a\n"
+    if ext in (".jpg", ".jpeg"):
+        return data[:3] == b"\xff\xd8\xff"
+    if ext in (".txt", ".json", ".csv"):
+        if b"\x00" in data[:1024]:
+            return False
+        try:
+            data[:4096].decode("utf-8")
+            return True
+        except UnicodeDecodeError:
+            return False
     return False
 
 
@@ -66,6 +91,10 @@ class StorageBackend(ABC):
     @abstractmethod
     def verify_integrity(self, storage_key: str, expected_sha256: str) -> bool:
         """Recompute SHA-256 hash and compare to stored integrity hash."""
+
+    def compute_sha256(self, storage_key: str) -> Optional[str]:
+        """Compute current SHA-256 hex digest of stored object, or None if missing."""
+        return None
 
     @abstractmethod
     def delete(self, storage_key: str) -> None:
@@ -105,15 +134,21 @@ class LocalProtectedStorage(StorageBackend):
         except ValueError:
             return False
 
-    def verify_integrity(self, storage_key: str, expected_sha256: str) -> bool:
+    def compute_sha256(self, storage_key: str) -> Optional[str]:
         path = self._safe_resolve(storage_key)
         if not path.is_file():
-            return False
+            return None
         hasher = hashlib.sha256()
         with path.open("rb") as f:
             for chunk in iter(lambda: f.read(65536), b""):
                 hasher.update(chunk)
-        return hasher.hexdigest().lower() == expected_sha256.lower()
+        return hasher.hexdigest()
+
+    def verify_integrity(self, storage_key: str, expected_sha256: str) -> bool:
+        digest = self.compute_sha256(storage_key)
+        if digest is None:
+            return False
+        return digest.lower() == expected_sha256.lower()
 
     def delete(self, storage_key: str) -> None:
         path = self._safe_resolve(storage_key)

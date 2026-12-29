@@ -112,11 +112,15 @@ def analyze_and_persist_segment(
     now_iso = datetime.now(timezone.utc).isoformat()
 
     if result.should_alert:
-        # Duplicate-alert guard across reprocessing for identical recording/session + window + category
+        # Configurable duplicate-alert guard across recording/session, category, and time window
+        from app.core.config import get_settings
+
+        dedup_window = max(0.0, float(get_settings().alert_dedup_window_seconds))
         dup_query = db.query(Alert).filter(
             Alert.category_code == result.category_code,
-            Alert.timestamp_sec == segment.start_time_sec,
-            Alert.excerpt == clean_text[:300],
+            Alert.status.in_(["NEW", "ACKNOWLEDGED"]),
+            Alert.timestamp_sec >= max(0.0, segment.start_time_sec - dedup_window),
+            Alert.timestamp_sec <= segment.start_time_sec + dedup_window,
         )
         if recording:
             dup_query = dup_query.filter(Alert.recording_id == recording.id)

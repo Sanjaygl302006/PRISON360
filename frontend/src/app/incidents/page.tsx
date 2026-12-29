@@ -1,34 +1,60 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Download, ShieldAlert } from "lucide-react";
+import { Download, Search, ShieldAlert } from "lucide-react";
 import { API_BASE, apiFetch, getStoredToken } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import { EmptyState } from "@/components/EmptyState";
 import type { IncidentItem } from "@/types";
 
 export default function IncidentsPage() {
+  const { hasPermission } = useAuth();
+  const canManage = hasPermission("incidents:manage");
   const [incidents, setIncidents] = useState<IncidentItem[]>([]);
   const [selected, setSelected] = useState<IncidentItem | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState("");
   const [remarks, setRemarks] = useState("");
   const [saving, setSaving] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
-  useEffect(() => {
-    apiFetch<IncidentItem[]>("/incidents").then((list) => {
+  const loadIncidents = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const p = new URLSearchParams();
+      if (search.trim()) p.set("search", search.trim());
+      if (statusFilter) p.set("status", statusFilter);
+      if (priorityFilter) p.set("priority", priorityFilter);
+      const list = await apiFetch<IncidentItem[]>(`/incidents?${p.toString()}`);
       setIncidents(list);
-      if (list.length > 0) {
+      if (list.length > 0 && !selected) {
         setSelected(list[0]);
         setRemarks(list[0].officer_remarks || "");
       }
-    });
-  }, []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load incidents.");
+    } finally {
+      setLoading(false);
+    }
+  }, [search, statusFilter, priorityFilter, selected]);
+
+  useEffect(() => {
+    loadIncidents();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, statusFilter, priorityFilter]);
 
   async function updateStatus(status: string) {
     if (!selected) return;
     setSaving(true);
+    setActionError("");
     try {
       const updated = await apiFetch<IncidentItem>(`/incidents/${selected.id}`, {
         method: "PATCH",
@@ -36,6 +62,8 @@ export default function IncidentsPage() {
       });
       setSelected(updated);
       setIncidents((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to update incident.");
     } finally {
       setSaving(false);
     }
@@ -63,21 +91,75 @@ export default function IncidentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-canvas-border pb-4">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-secondary">
-          Auto-Registered Pending Review Records
+      <div className="border-b border-canvas-border pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-secondary">
+            Auto-Registered Pending Review Records
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink mt-1">
+            Incident Management
+          </h1>
+          <p className="text-[12.5px] text-ink-secondary mt-1">
+            An automatically registered incident is a pending review record — never a confirmed criminal case.
+          </p>
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink mt-1">
-          Incident Management
-        </h1>
-        <p className="text-[12.5px] text-ink-secondary mt-1">
-          An automatically registered incident is a pending review record — never a confirmed criminal case.
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-ink-tertiary" />
+            <input
+              id="incidents-search"
+              name="search"
+              aria-label="Search incidents"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search incidents…"
+              className="pl-8 pr-3 py-1.5 bg-white border border-canvas-border rounded-sm text-[13px] w-44"
+            />
+          </div>
+          <select
+            id="incidents-priority"
+            name="priorityFilter"
+            aria-label="Filter incidents by priority"
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+            className="px-2.5 py-1.5 bg-white border border-canvas-border rounded-sm text-[13px]"
+          >
+            <option value="">All Priorities</option>
+            <option value="CRITICAL">CRITICAL</option>
+            <option value="HIGH">HIGH</option>
+            <option value="MEDIUM">MEDIUM</option>
+            <option value="LOW">LOW</option>
+          </select>
+          <select
+            id="incidents-status"
+            name="statusFilter"
+            aria-label="Filter incidents by status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-2.5 py-1.5 bg-white border border-canvas-border rounded-sm text-[13px]"
+          >
+            <option value="">All Statuses</option>
+            <option value="PENDING_REVIEW">PENDING REVIEW</option>
+            <option value="UNDER_INVESTIGATION">UNDER INVESTIGATION</option>
+            <option value="ESCALATED">ESCALATED</option>
+            <option value="CLOSED">CLOSED</option>
+          </select>
+        </div>
       </div>
+
+      {actionError && (
+        <div className="p-2.5 bg-critical-soft border border-critical/35 rounded-sm text-[12.5px] text-critical-dark">
+          {actionError}
+        </div>
+      )}
 
       <div className="grid lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 bg-white border border-canvas-border rounded-sm divide-y divide-canvas-border max-h-[680px] overflow-y-auto">
-          {incidents.length === 0 ? (
+          {loading ? (
+            <div className="p-8 text-center text-sm text-ink-tertiary">Loading incidents…</div>
+          ) : error ? (
+            <div className="p-6 text-center text-sm text-critical-dark">{error}</div>
+          ) : incidents.length === 0 ? (
             <EmptyState
               icon={ShieldAlert}
               title="No pending incidents"

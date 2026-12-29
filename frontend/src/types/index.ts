@@ -228,3 +228,40 @@ export interface LiveSession {
   ended_at?: string | null;
 }
 
+export interface EvidenceCustodyEvent {
+  id: string;
+  evidence_id: string;
+  actor_id?: string | null;
+  actor_name: string;
+  action: string;
+  purpose: string;
+  source_or_destination: string;
+  checksum_sha256?: string | null;
+  created_at: string;
+}
+
+export interface EvidenceItem {
+  id: string;
+  evidence_code: string;
+  title: string;
+  evidence_type: string;
+  source_label: string;
+  incident_id?: string | null;
+  recording_id?: string | null;
+  prison_id?: string | null;
+  original_filename: string;
+  content_type: string;
+  file_size_bytes: number;
+  sha256_checksum: string;
+  uploaded_by_id?: string | null;
+  uploaded_by_name?: string | null;
+  legal_hold: boolean;
+  retention_days: number;
+  status: string;
+  created_at: string;
+}
+
+export interface EvidenceDetail extends EvidenceItem {
+  custody_events: EvidenceCustodyEvent[];
+}
+

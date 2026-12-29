@@ -46,16 +46,10 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-<<<<<<< HEAD
     # AI / Speech Recognition (Offline Multilingual Voice AI)
     asr_provider: str = "auto"  # auto | faster_whisper | unavailable
     whisper_model_size: str = "small"
     whisper_asr_model: Optional[str] = None  # e.g. large-v3-turbo (overrides whisper_model_size)
-=======
-    # AI / Speech Recognition
-    asr_provider: str = "auto"  # auto | sarvam | faster_whisper | unavailable
-    whisper_model_size: str = "small"
->>>>>>> upstream/main
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     model_dir: Optional[str] = None
@@ -72,10 +66,11 @@ class Settings(BaseSettings):
     sarvam_chunk_seconds: float = 28.0  # Sarvam REST API limit is 30s per request
     sarvam_fallback_to_local: bool = True
 
-    # Contextual Classifier
+    # Contextual Classifier & Alert Deduplication
     classifier_provider: str = "contextual_rules"
     auto_incident_min_confidence: float = 0.55
     auto_incident_min_priority: str = "MEDIUM"
+    alert_dedup_window_seconds: float = 15.0
 
     # Live Audio
     live_audio_sample_rate: int = 16000

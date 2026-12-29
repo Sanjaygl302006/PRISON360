@@ -25,6 +25,8 @@ const ALLOWED_EXTS = [".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac"];
 export default function RecordingsPage() {
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [selected, setSelected] = useState<RecordingDetail | null>(null);
+  const [loadingList, setLoadingList] = useState(true);
+  const [listError, setListError] = useState("");
 
   // Search & optional filters
   const [search, setSearch] = useState("");
@@ -47,14 +49,10 @@ export default function RecordingsPage() {
   // Detail actions
   const [notice, setNotice] = useState("");
   const [reprocessing, setReprocessing] = useState(false);
-<<<<<<< HEAD
   const [asrLang, setAsrLang] = useState("en");
   const [translateLang, setTranslateLang] = useState("en");
   const [translating, setTranslating] = useState(false);
   const [translations, setTranslations] = useState<Record<string, string>>({});
-=======
-  const [asrLang, setAsrLang] = useState("auto");
->>>>>>> upstream/main
   const [showAddSeg, setShowAddSeg] = useState(false);
   const [segText, setSegText] = useState("");
   const [segStart, setSegStart] = useState("0");
@@ -68,23 +66,36 @@ export default function RecordingsPage() {
   const stopAtRef = useRef<number | null>(null);
 
   const loadList = useCallback(async () => {
-    const p = new URLSearchParams();
-    if (search.trim()) p.set("search", search.trim());
-    if (statusFilter) p.set("status", statusFilter);
-    if (flaggedOnly) p.set("flagged_only", "true");
-    const list = await apiFetch<Recording[]>(`/recordings?${p.toString()}`);
-    setRecordings(list);
-    return list;
+    setLoadingList(true);
+    setListError("");
+    try {
+      const p = new URLSearchParams();
+      if (search.trim()) p.set("search", search.trim());
+      if (statusFilter) p.set("status", statusFilter);
+      if (flaggedOnly) p.set("flagged_only", "true");
+      const list = await apiFetch<Recording[]>(`/recordings?${p.toString()}`);
+      setRecordings(list);
+      return list;
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : "Failed to load recordings.");
+      return [];
+    } finally {
+      setLoadingList(false);
+    }
   }, [search, statusFilter, flaggedOnly]);
 
   const loadDetail = useCallback(async (id: string) => {
     setNotice("");
     stopAtRef.current = null;
-    const detail = await apiFetch<RecordingDetail>(`/recordings/${id}`);
-    setSelected(detail);
-    setPlaying(false);
-    setCurrentTime(0);
-    setShowAddSeg(false);
+    try {
+      const detail = await apiFetch<RecordingDetail>(`/recordings/${id}`);
+      setSelected(detail);
+      setPlaying(false);
+      setCurrentTime(0);
+      setShowAddSeg(false);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Failed to load recording details.");
+    }
   }, []);
 
   useEffect(() => {
@@ -203,11 +214,18 @@ export default function RecordingsPage() {
 
   async function handleVerify() {
     if (!selected) return;
-    const res = await apiFetch<{ verified: boolean; reason?: string; checked_at?: string }>(
-      `/recordings/${selected.id}/verify-integrity`,
-      { method: "POST" }
-    );
-    setNotice(res.verified ? `SHA-256 verified (${formatDateTime(res.checked_at)})` : res.reason || "Verification failed.");
+    try {
+      const res = await apiFetch<{ verified: boolean; reason?: string; checked_at?: string; note?: string }>(
+        `/recordings/${selected.id}/verify`
+      );
+      if (res.verified) {
+        setNotice(`SHA-256 verified (${formatDateTime(res.checked_at)}). ${res.note || ""}`.trim());
+      } else {
+        setNotice(res.reason || "Verification failed: file checksum does not match stored SHA-256.");
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not verify file integrity.");
+    }
   }
 
   async function handleDelete() {
@@ -423,7 +441,11 @@ export default function RecordingsPage() {
           )}
 
           <div className="bg-white border border-canvas-border rounded-sm divide-y divide-canvas-border max-h-[640px] overflow-y-auto">
-            {recordings.length === 0 ? (
+            {loadingList ? (
+              <div className="p-8 text-center text-sm text-ink-tertiary">Loading recordings…</div>
+            ) : listError ? (
+              <div className="p-6 text-center text-sm text-critical-dark">{listError}</div>
+            ) : recordings.length === 0 ? (
               <div className="p-8 text-center text-sm text-ink-tertiary">No recordings found.</div>
             ) : (
               recordings.map((rec) => {
@@ -492,14 +514,9 @@ export default function RecordingsPage() {
                           <option value="auto">Auto</option>
                           <option value="kn">KN</option>
                           <option value="hi">HI</option>
-<<<<<<< HEAD
                           <option value="ta">TA</option>
                           <option value="te">TE</option>
                           <option value="auto">Auto</option>
-=======
-                          <option value="en">EN</option>
-                          <option value="ta">TA</option>
->>>>>>> upstream/main
                         </select>
                         <button
                           onClick={handleReprocess}
@@ -730,7 +747,6 @@ export default function RecordingsPage() {
                             )}
                           </div>
                           <p className="mt-1.5 text-[14px] leading-relaxed text-ink">{seg.text}</p>
-<<<<<<< HEAD
                           {translations[seg.id] && (
                             <p className="mt-1 text-[13px] text-[#064E32] bg-[#F7F9F7] border border-[#E2E8E3] rounded-sm px-2.5 py-1.5">
                               {translations[seg.id]}
@@ -757,17 +773,6 @@ export default function RecordingsPage() {
                           )}
                           {det && seg.is_flagged && (
                             <p className="mt-1 text-[12px] text-ink-secondary">{det.explanation}</p>
-=======
-                          {det && det.category_code !== "ROUTINE" && (
-                            <div className="mt-1.5 space-y-1 text-[12px] text-ink-secondary">
-                              <p>{det.explanation}</p>
-                              {det.surrounding_context && (
-                                <p className="text-[11px] text-ink-tertiary italic">
-                                  Context window: “{det.surrounding_context.slice(0, 180)}”
-                                </p>
-                              )}
-                            </div>
->>>>>>> upstream/main
                           )}
                         </div>
                       );

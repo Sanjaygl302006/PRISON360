@@ -234,18 +234,13 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 "temperature": 0.0,
                 "repetition_penalty": 1.25,
                 "no_repeat_ngram_size": 3,
-<<<<<<< HEAD
                 "vad_filter": True,
                 "vad_parameters": {"threshold": self.vad_threshold, "min_silence_duration_ms": 400},
-=======
-                "vad_filter": False if is_indic else True,
->>>>>>> upstream/main
                 "condition_on_previous_text": False,
                 "no_speech_threshold": 0.65 if is_indic else 0.6,
                 "compression_ratio_threshold": 2.2 if is_indic else 2.0,
                 "task": task_mode,
             }
-<<<<<<< HEAD
             if language and language not in ("auto", "und", "mixed"):
                 kwargs["language"] = language
                 # Guide decoder toward the target Unicode script (prevents script drift)
@@ -267,19 +262,10 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 if (raw_lang in self.SUPPORTED_ASR_LANGS and raw_prob >= self.lid_confidence_floor)
                 else "mixed"
             )
-=======
-            if not is_indic:
-                kwargs["vad_parameters"] = {"min_silence_duration_ms": 400}
-            if language and language not in ("auto", "und"):
-                kwargs["language"] = language
-
-            segments_iter, info = model.transcribe(str(target_path), **kwargs)
-            max_nsp = 0.65 if is_indic else 0.55
-            min_logprob = -1.55 if is_indic else -1.0
-            max_cr = 2.2 if is_indic else 2.1
-
->>>>>>> upstream/main
             segments: List[ASRSegment] = []
+            max_nsp = 0.65 if is_indic else 0.6
+            min_logprob = -1.2
+            max_cr = 2.2 if is_indic else 2.0
             for seg in segments_iter:
                 txt = (seg.text or "").strip()
                 if not txt or len(txt) < 2:
@@ -311,11 +297,7 @@ class FasterWhisperAdapter(BaseASRAdapter):
                         end_time_sec=round(float(seg.end), 2),
                         text=txt,
                         confidence=conf,
-<<<<<<< HEAD
                         detected_language=detected_lang,
-=======
-                        detected_language=src_lang,
->>>>>>> upstream/main
                         speaker_label="Speaker 1",
                         speaker_uncertainty=True,
                         text_mode="ORIGINAL",
@@ -332,13 +314,8 @@ class FasterWhisperAdapter(BaseASRAdapter):
             long_note = " Warning: long recording (>30 min) processed synchronously." if decoded_dur > 1800 else ""
             return ASRResult(
                 status="COMPLETED",
-<<<<<<< HEAD
                 engine=f"faster-whisper ({self.model_size})",
                 note=f"Transcribed {len(segments)} segment(s). Primary detected language: {detected_lang}.",
-=======
-                engine=engine_label,
-                note=f"Transcribed {len(segments)} segment(s).{mode_note}{long_note}",
->>>>>>> upstream/main
                 segments=segments,
             )
         except Exception as exc:

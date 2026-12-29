@@ -67,6 +67,10 @@ UNUSUAL_TALK_MARKERS = [
     "pass the package", "drop the package", "hide it", "hidden", "smuggle",
     "contraband", "burn the", "delete the", "signal me", "meet outside",
     "unusual", "suspicious", "strange talk", "whisper",
+    # Kannada / Tamil / Hindi suspicious & coded talk cues
+    "ರಹಸ್ಯ", "ಕೋಡ್ ವರ್ಡ್", "ಯಾರಿಗೂ ಹೇಳಬೇಡ", "ಗಾರ್ಡ್ ನೋಡ್ತಿದ್ದಾರೆ", "ಶಿಫ್ಟ್ ಚೇಂಜ್", "ಪ್ಯಾಕೆಟ್",
+    "ரகசியம்", "யாருக்கும் சொல்லாதே", "காவலர் பார்க்கிறார்", "கோடு வேர்ட்", "பாக்கெட்",
+    "कोड वर्ड", "गुप्त संदेश", "किसी को मत बताना", "गार्ड देख रहा है", "शिफ्ट चेंज",
 ]
 
 PRIORITY_RANK = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0}
@@ -283,7 +287,6 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 scores[rule.category_code] = scores.get(rule.category_code, 0.0) + float(rule.weight)
                 matched_by_cat.setdefault(rule.category_code, []).append(rule.phrase)
 
-<<<<<<< HEAD
         if neighbor_context and (current_has_signal or direct_marker):
             for rule in rules:
                 if rule.category_code not in categories or rule.rule_type == "EXCLUSION":
@@ -294,34 +297,12 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                     matched_by_cat.setdefault(rule.category_code, []).append(rule.phrase)
 
         # Remove routine if no rule signals matched — check unusual/coded talk & ML baseline
-=======
-        # Code-mix / word-order-independent co-occurrence check (current segment + neighboring context anchor)
-        combined_lower = combined_text.lower()
-        for cat_code, weight, group_a, group_b in CODE_MIX_COOCCURRENCE_RULES:
-            if cat_code not in categories:
-                continue
-            hit_a_seg = next((t for t in group_a if _term_matches(text_lower, t)), None)
-            hit_b_seg = next((t for t in group_b if _term_matches(text_lower, t)), None)
-            # Require at least ONE anchor in the CURRENT segment to avoid flagging unrelated neighbor lines
-            if not hit_a_seg and not hit_b_seg:
-                continue
-            hit_a = hit_a_seg or next((t for t in group_a if _term_matches(combined_lower, t)), None)
-            hit_b = hit_b_seg or next((t for t in group_b if _term_matches(combined_lower, t)), None)
-            if hit_a and hit_b:
-                pair_sig = f"{hit_a} + {hit_b}"
-                existing = matched_by_cat.get(cat_code, [])
-                if pair_sig not in existing:
-                    same_seg = bool(hit_a_seg and hit_b_seg)
-                    eff_weight = weight if same_seg else round(weight * 0.65, 2)
-                    scores[cat_code] = scores.get(cat_code, 0.0) + eff_weight
-                    matched_by_cat.setdefault(cat_code, []).append(pair_sig)
-
-        # Remove routine if no rule signals matched — check approved ML offensive baseline on Kannada/code-mixed text only
->>>>>>> upstream/main
         if not scores:
             unusual_hits = [m for m in UNUSUAL_TALK_MARKERS if m.lower() in combined_lower]
+            has_multiword_unusual = any(" " in m for m in unusual_hits)
             if not hypothetical_marker and not reported_marker and (
-                len(unusual_hits) >= 2 or (len(unusual_hits) == 1 and direct_marker is not None)
+                len(unusual_hits) >= 2
+                or (len(unusual_hits) == 1 and (direct_marker is not None or has_multiword_unusual))
             ):
                 unusual_marker = unusual_hits[0]
                 fallback_code = next(
@@ -439,28 +420,19 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 and cat.auto_incident_enabled
                 and PRIORITY_RANK.get(priority, 0) >= PRIORITY_RANK["MEDIUM"]
             )
-<<<<<<< HEAD
             action_note = f" + cue '{direct_marker}'" if direct_marker else ""
             if should_alert:
+                ev_strength = "RULE_MATCH_CONFIRMED"
                 explanation = (
                     f"Why flagged: {cat.name} — matched {', '.join(matched[:4])}{action_note}. "
                     "Requires human verification."
                 )
             else:
+                ev_strength = "KEYWORD_HIGHLIGHT_ONLY"
                 explanation = (
                     f"Keyword highlight only ({', '.join(matched[:3])}); "
                     "no threat or plan context — no alert raised."
                 )
-=======
-            ev_strength = "RULE_BASED_SCORE"
-            action_note = f" Actionability cue detected ('{direct_marker}')." if direct_marker else ""
-            explanation = (
-                f"Preliminary rule-based indicator for '{cat.name}' based on signal(s): {', '.join(matched[:4])}."
-                f"{action_note} Score is a rule-based indicator strength (not a calibrated probability). "
-                "No mitigating hypothetical or reported-speech markers found in surrounding context. "
-                "Requires human officer verification."
-            )
->>>>>>> upstream/main
 
         return ClassificationOutput(
             category_code=best_code,

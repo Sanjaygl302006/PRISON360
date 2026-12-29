@@ -49,10 +49,8 @@ INTEGRATION_API_KEY=your-secret-integration-api-key
 ### 2. Initialize Database, Run Migrations & Create Super Admin
 
 ```powershell
-<<<<<<< HEAD
 cd "PRISON360\backend"
 python -m uvicorn app.main:app --reload --port 8000
-=======
 cd A:\PRISON360\backend
 .\.venv\Scripts\python.exe -m app.cli init-db
 .\.venv\Scripts\alembic.exe upgrade head
@@ -64,8 +62,9 @@ cd A:\PRISON360\backend
 ```powershell
 cd A:\PRISON360\backend
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
->>>>>>> upstream/main
-```
+or
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+``` 
 
 - Interactive OpenAPI docs: `http://localhost:8000/docs`
 
@@ -132,4 +131,15 @@ cd A:\PRISON360\backend
 ```powershell
 cd A:\PRISON360\frontend
 npx tsc --noEmit
+```
+```
+Ran create local admin account in database
+
+I have added and verified the local account in `prison360.db`:
+
+- **Official Email:** `admin@karnataka.gov.in`
+- **Password:** `YourStrongPassword@2026`
+- **Role:** `ADMIN` (`is_active: True`)
+
+You can now sign in on `http://localhost:3000/login` with those credentials.
 ```

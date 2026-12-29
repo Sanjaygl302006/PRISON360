@@ -26,6 +26,8 @@ logger = get_logger("prison360.main")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     logger.info("startup_begin", app=settings.app_name, env=settings.app_env, sqlite=settings.is_sqlite)
+    if settings.app_env.lower() == "production" and settings.secret_key.startswith("replace-with-"):
+        logger.warning("insecure_default_secret_key", msg="SECRET_KEY is using the default placeholder; set a strong random SECRET_KEY before production exposure.")
     Base.metadata.create_all(bind=engine)
     ensure_additive_columns()
     db = SessionLocal()

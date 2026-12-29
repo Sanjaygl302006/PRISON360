@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import threading
 import time
 import uuid
@@ -39,7 +40,13 @@ from app.core.security import (
     require_permissions,
     verify_password,
 )
-from app.core.storage import ALLOWED_AUDIO_EXTENSIONS, get_storage_backend, validate_audio_signature
+from app.core.storage import (
+    ALLOWED_AUDIO_EXTENSIONS,
+    ALLOWED_EVIDENCE_EXTENSIONS,
+    get_storage_backend,
+    validate_audio_signature,
+    validate_evidence_signature,
+)
 from app.models.entities import (
     Alert,
     AudioSource,
@@ -48,12 +55,15 @@ from app.models.entities import (
     DetectionCategory,
     DetectionConfigVersion,
     DetectionRule,
+    EvidenceCustodyEvent,
+    EvidenceItem,
     EvidenceNote,
     Incident,
     LiveSession,
     Recording,
     Role,
     SystemSetting,
+    TranscriptCorrection,
     TranscriptSegment,
     User,
 )
@@ -70,6 +80,10 @@ from app.schemas.api import (
     DetectionRuleCreate,
     DetectionRuleOut,
     DetectionRuleUpdate,
+    EvidenceCustodyCreate,
+    EvidenceCustodyEventOut,
+    EvidenceDetailOut,
+    EvidenceItemOut,
     EvidenceNoteCreate,
     EvidenceNoteOut,
     IncidentOut,
@@ -77,9 +91,12 @@ from app.schemas.api import (
     LiveSessionCreate,
     LiveSessionOut,
     LoginRequest,
+    PasswordResetRequest,
     RecordingDetailOut,
     RecordingOut,
     RoleSummary,
+    TranscriptCorrectionCreate,
+    TranscriptCorrectionOut,
     SystemSettingOut,
     SystemSettingUpdate,
     TokenResponse,
@@ -724,10 +741,10 @@ async def upload_recording(
     )
     db.commit()
 
-    # Broadcast newly generated alerts to live subscribers
+    # Broadcast newly generated alerts to live subscribers within prison scope
     names = _user_name_map(db)
     for alert in created_alerts:
-        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"))
+        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"), prison_id=rec.prison_id)
 
     return get_recording_detail(rec.id, request, current_user, db)
 
@@ -742,7 +759,6 @@ def get_recording_detail(
     rec = db.query(Recording).filter(Recording.id == recording_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Recording not found.")
-    _assert_prison_scope(current_user, rec.prison_id)
     _assert_prison_scope(current_user, rec.prison_id)
     base = _serialize_recording(rec, db)
     segments = (
@@ -783,7 +799,6 @@ def stream_recording_audio(
     if not rec:
         raise HTTPException(status_code=404, detail="Recording not found.")
     _assert_prison_scope(current_user, rec.prison_id)
-    _assert_prison_scope(current_user, rec.prison_id)
     if not rec.storage_key:
         raise HTTPException(status_code=404, detail="No binary audio file attached to this simulated demo record.")
     storage = get_storage_backend()
@@ -823,15 +838,54 @@ async def reprocess_recording_asr(
     storage = get_storage_backend()
     if not storage.exists(rec.storage_key):
         raise HTTPException(status_code=404, detail="Audio file not found in protected storage vault.")
+    if rec.processing_status == "PROCESSING":
+        raise HTTPException(status_code=409, detail="Recording is already being processed.")
+
+    previous_status = rec.processing_status
+    previous_engine = rec.asr_engine_used
+    rec.processing_status = "PROCESSING"
+    db.commit()
 
     saved_path = storage.get_path(rec.storage_key)
     lang_arg = None if (not language or language in ("auto", "und")) else language.split("-")[0]
-    asr_result = get_asr_adapter().transcribe_file(saved_path, language=lang_arg)
+    try:
+        asr_result = get_asr_adapter().transcribe_file(saved_path, language=lang_arg)
+    except Exception as exc:
+        rec.processing_status = "FAILED" if previous_status != "COMPLETED" else previous_status
+        rec.processing_note = f"ASR reprocessing error: {str(exc)[:180]}"
+        db.commit()
+        raise HTTPException(status_code=500, detail="ASR reprocessing failed safely; existing data preserved.")
+
     rec.asr_engine_used = asr_result.engine
     rec.processing_note = asr_result.note
 
     created_alerts: List[Alert] = []
     if asr_result.status == "COMPLETED" and asr_result.segments:
+        # Preserve previous transcript version in EvidenceNote before replacing unreviewed segments
+        old_segs = (
+            db.query(TranscriptSegment)
+            .filter(TranscriptSegment.recording_id == rec.id)
+            .order_by(TranscriptSegment.start_time_sec.asc(), TranscriptSegment.segment_index.asc())
+            .all()
+        )
+        if old_segs:
+            archived_lines = [
+                f"[{s.start_time_sec:.1f}-{s.end_time_sec:.1f}s] {s.speaker_label} ({s.language_code}): {s.text}"
+                for s in old_segs[:50]
+            ]
+            archive_body = (
+                f"[Reprocess Archive | Previous Engine: {previous_engine or 'unknown'} | "
+                f"Analyzed At: {rec.analyzed_at.isoformat() if rec.analyzed_at else 'n/a'} | "
+                f"Segments: {len(old_segs)}]\n" + "\n".join(archived_lines)
+            )
+            db.add(
+                EvidenceNote(
+                    recording_id=rec.id,
+                    author_id=current_user.id,
+                    author_name=f"{current_user.full_name} (Reprocess Archive)",
+                    note=archive_body,
+                )
+            )
         # Preserve human-reviewed alerts and incidents! Only remove unreviewed NEW/PENDING records
         # linked to this recording before inserting fresh segments & detections.
         db.query(Incident).filter(
@@ -906,7 +960,7 @@ async def reprocess_recording_asr(
 
     names = _user_name_map(db)
     for alert in created_alerts:
-        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"))
+        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"), prison_id=rec.prison_id)
 
     return get_recording_detail(rec.id, request, current_user, db)
 
@@ -950,6 +1004,55 @@ def delete_recording(
     return None
 
 
+def _run_integrity_verification(recording_id: str, request: Request, current_user: User, db: Session) -> dict:
+    rec = db.query(Recording).filter(Recording.id == recording_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Recording not found.")
+    _assert_prison_scope(current_user, rec.prison_id)
+    disclaimer = (
+        "A checksum match establishes file integrity against the recorded checksum; "
+        "it does not independently prove authenticity or chain of custody."
+    )
+    if not rec.storage_key:
+        return {
+            "verified": False,
+            "reason": "Simulated demo record has no attached binary file.",
+            "expected_sha256": rec.integrity_hash_sha256,
+            "current_sha256": None,
+            "note": disclaimer,
+        }
+    storage = get_storage_backend()
+    current_sha256 = storage.compute_sha256(rec.storage_key)
+    verified = bool(current_sha256 and current_sha256.lower() == rec.integrity_hash_sha256.lower())
+    record_audit_event(
+        db,
+        action="INTEGRITY_VERIFIED",
+        resource_type="RECORDING",
+        resource_id=rec.id,
+        actor=current_user,
+        details={"verified": verified, "expected_sha256": rec.integrity_hash_sha256, "current_sha256": current_sha256},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    return {
+        "verified": verified,
+        "expected_sha256": rec.integrity_hash_sha256,
+        "current_sha256": current_sha256,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "note": disclaimer,
+    }
+
+
+@api_router.get("/recordings/{recording_id}/verify", tags=["Recordings"])
+def verify_recording_integrity_get(
+    recording_id: str,
+    request: Request,
+    current_user: User = Depends(require_permissions("recordings:view")),
+    db: Session = Depends(get_db),
+):
+    return _run_integrity_verification(recording_id, request, current_user, db)
+
+
 @api_router.post("/recordings/{recording_id}/verify-integrity", tags=["Recordings"])
 def verify_recording_integrity(
     recording_id: str,
@@ -957,25 +1060,7 @@ def verify_recording_integrity(
     current_user: User = Depends(require_permissions("recordings:view")),
     db: Session = Depends(get_db),
 ):
-    rec = db.query(Recording).filter(Recording.id == recording_id).first()
-    if not rec:
-        raise HTTPException(status_code=404, detail="Recording not found.")
-    _assert_prison_scope(current_user, rec.prison_id)
-    _assert_prison_scope(current_user, rec.prison_id)
-    if not rec.storage_key:
-        return {"verified": False, "reason": "Simulated demo record has no attached binary file.", "expected_sha256": rec.integrity_hash_sha256}
-    verified = get_storage_backend().verify_integrity(rec.storage_key, rec.integrity_hash_sha256)
-    record_audit_event(
-        db,
-        action="INTEGRITY_VERIFIED",
-        resource_type="RECORDING",
-        resource_id=rec.id,
-        actor=current_user,
-        details={"verified": verified},
-        ip_address=request.client.host if request.client else None,
-    )
-    db.commit()
-    return {"verified": verified, "expected_sha256": rec.integrity_hash_sha256, "checked_at": datetime.now(timezone.utc).isoformat()}
+    return _run_integrity_verification(recording_id, request, current_user, db)
 
 
 @api_router.post("/recordings/{recording_id}/analyze-text", tags=["Recordings"])
@@ -1014,7 +1099,7 @@ async def add_and_analyze_segment(
     db.commit()
     names = _user_name_map(db)
     if alert:
-        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"))
+        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"), prison_id=rec.prison_id)
     return {
         "segment": TranscriptSegmentOut.model_validate(seg).model_dump(mode="json"),
         "detection": DetectionOut.model_validate(det).model_dump(mode="json"),
@@ -1053,6 +1138,329 @@ def add_evidence_note(
     return EvidenceNoteOut.model_validate(note)
 
 
+def _serialize_evidence(item: EvidenceItem, names: Dict[str, str]) -> EvidenceItemOut:
+    return EvidenceItemOut(
+        id=item.id,
+        evidence_code=item.evidence_code,
+        title=item.title,
+        evidence_type=item.evidence_type,
+        source_label=item.source_label,
+        incident_id=item.incident_id,
+        recording_id=item.recording_id,
+        prison_id=item.prison_id,
+        original_filename=item.original_filename,
+        content_type=item.content_type,
+        file_size_bytes=item.file_size_bytes,
+        sha256_checksum=item.sha256_checksum,
+        uploaded_by_id=item.uploaded_by_id,
+        uploaded_by_name=names.get(item.uploaded_by_id or ""),
+        legal_hold=item.legal_hold,
+        retention_days=item.retention_days,
+        status=item.status,
+        created_at=item.created_at,
+    )
+
+
+def _assert_not_auditor(current_user: User) -> None:
+    if current_user.role and current_user.role.code.upper() == "AUDITOR":
+        raise HTTPException(status_code=403, detail="Auditors have read-only access to evidence.")
+
+
+@api_router.get("/evidence", response_model=List[EvidenceItemOut], tags=["Evidence"])
+def list_evidence_items(
+    search: Optional[str] = None,
+    incident_id: Optional[str] = None,
+    evidence_type: Optional[str] = None,
+    legal_hold: Optional[bool] = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(require_permissions("evidence:view")),
+    db: Session = Depends(get_db),
+):
+    q = _filter_prison_scope(db.query(EvidenceItem), EvidenceItem, current_user)
+    if incident_id:
+        q = q.filter(EvidenceItem.incident_id == incident_id)
+    if evidence_type:
+        q = q.filter(EvidenceItem.evidence_type == evidence_type.upper())
+    if legal_hold is not None:
+        q = q.filter(EvidenceItem.legal_hold == legal_hold)
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(or_(EvidenceItem.evidence_code.ilike(like), EvidenceItem.title.ilike(like), EvidenceItem.original_filename.ilike(like)))
+    rows = q.order_by(EvidenceItem.created_at.desc()).offset(offset).limit(limit).all()
+    names = _user_name_map(db)
+    return [_serialize_evidence(r, names) for r in rows]
+
+
+@api_router.post("/evidence/upload", response_model=EvidenceDetailOut, status_code=201, tags=["Evidence"])
+async def upload_evidence_item(
+    request: Request,
+    file: UploadFile = File(...),
+    title: str = Form(""),
+    evidence_type: str = Form("DOCUMENT"),
+    source_label: str = Form("Authorised Facility Source"),
+    incident_id: Optional[str] = Form(None),
+    recording_id: Optional[str] = Form(None),
+    legal_hold: bool = Form(False),
+    retention_days: int = Form(365),
+    current_user: User = Depends(require_permissions("evidence:view")),
+    db: Session = Depends(get_db),
+):
+    _assert_not_auditor(current_user)
+    settings = get_settings()
+    filename = file.filename or "evidence.bin"
+    ext = Path(filename).suffix.lower()
+    if ext not in ALLOWED_EVIDENCE_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported evidence file type '{ext}'. Allowed: {', '.join(sorted(ALLOWED_EVIDENCE_EXTENSIONS))}",
+        )
+    data = await file.read()
+    if len(data) == 0:
+        raise HTTPException(status_code=400, detail="Uploaded evidence file is empty.")
+    if len(data) > settings.max_upload_size_mb * 1024 * 1024:
+        raise HTTPException(status_code=413, detail=f"Evidence file exceeds {settings.max_upload_size_mb} MB limit.")
+    if not validate_evidence_signature(data, ext):
+        raise HTTPException(status_code=400, detail=f"File contents do not match declared format '{ext}'.")
+
+    target_prison_id = current_user.prison_id
+    if incident_id:
+        inc = db.query(Incident).filter(Incident.id == incident_id).first()
+        if not inc:
+            raise HTTPException(status_code=404, detail="Linked incident not found.")
+        _assert_linked_prison_scope(db, current_user, inc.recording_id, inc.live_session_id)
+    if recording_id:
+        rec = db.query(Recording).filter(Recording.id == recording_id).first()
+        if not rec:
+            raise HTTPException(status_code=404, detail="Linked recording not found.")
+        _assert_prison_scope(current_user, rec.prison_id)
+        target_prison_id = rec.prison_id or target_prison_id
+
+    storage = get_storage_backend()
+    storage_key, sha256_hex, size_bytes = storage.save_bytes(data, filename, prefix="evidence")
+    ev_code = f"EVD-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
+    item = EvidenceItem(
+        evidence_code=ev_code,
+        title=title.strip() or Path(filename).stem.replace("_", " ").title(),
+        evidence_type=(evidence_type or "DOCUMENT").upper(),
+        source_label=source_label.strip() or "Authorised Facility Source",
+        incident_id=incident_id or None,
+        recording_id=recording_id or None,
+        prison_id=target_prison_id,
+        storage_key=storage_key,
+        original_filename=Path(filename).name,
+        content_type=file.content_type or "application/octet-stream",
+        file_size_bytes=size_bytes,
+        sha256_checksum=sha256_hex,
+        uploaded_by_id=current_user.id,
+        legal_hold=legal_hold,
+        retention_days=max(1, retention_days),
+        status="LEGAL_HOLD" if legal_hold else "STORED",
+    )
+    db.add(item)
+    db.flush()
+
+    db.add(
+        EvidenceCustodyEvent(
+            evidence_id=item.id,
+            actor_id=current_user.id,
+            actor_name=current_user.full_name,
+            action="UPLOADED_AND_STORED",
+            purpose="Initial evidence intake and SHA-256 checksum registration.",
+            source_or_destination=source_label.strip() or "Evidence Vault",
+            checksum_sha256=sha256_hex,
+        )
+    )
+    record_audit_event(
+        db,
+        action="EVIDENCE_UPLOADED",
+        resource_type="EVIDENCE",
+        resource_id=item.id,
+        actor=current_user,
+        details={"evidence_code": ev_code, "size_bytes": size_bytes, "legal_hold": legal_hold},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    return get_evidence_detail(item.id, current_user, db)
+
+
+@api_router.get("/evidence/{evidence_id}", response_model=EvidenceDetailOut, tags=["Evidence"])
+def get_evidence_detail(
+    evidence_id: str,
+    current_user: User = Depends(require_permissions("evidence:view")),
+    db: Session = Depends(get_db),
+):
+    item = db.query(EvidenceItem).filter(EvidenceItem.id == evidence_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Evidence item not found.")
+    _assert_prison_scope(current_user, item.prison_id)
+    events = (
+        db.query(EvidenceCustodyEvent)
+        .filter(EvidenceCustodyEvent.evidence_id == item.id)
+        .order_by(EvidenceCustodyEvent.created_at.asc())
+        .all()
+    )
+    base = _serialize_evidence(item, _user_name_map(db))
+    return EvidenceDetailOut(
+        **base.model_dump(),
+        custody_events=[EvidenceCustodyEventOut.model_validate(e) for e in events],
+    )
+
+
+@api_router.get("/evidence/{evidence_id}/download", tags=["Evidence"])
+def download_evidence_file(
+    evidence_id: str,
+    request: Request,
+    current_user: User = Depends(require_permissions("evidence:view")),
+    db: Session = Depends(get_db),
+):
+    item = db.query(EvidenceItem).filter(EvidenceItem.id == evidence_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Evidence item not found.")
+    _assert_prison_scope(current_user, item.prison_id)
+    storage = get_storage_backend()
+    if not storage.exists(item.storage_key):
+        raise HTTPException(status_code=404, detail="Evidence file missing from protected storage vault.")
+    db.add(
+        EvidenceCustodyEvent(
+            evidence_id=item.id,
+            actor_id=current_user.id,
+            actor_name=current_user.full_name,
+            action="ACCESSED_VIEWED",
+            purpose="Authorized evidence download.",
+            source_or_destination=request.client.host if request.client else "API Client",
+            checksum_sha256=item.sha256_checksum,
+        )
+    )
+    record_audit_event(
+        db,
+        action="EVIDENCE_DOWNLOADED",
+        resource_type="EVIDENCE",
+        resource_id=item.id,
+        actor=current_user,
+        details={"evidence_code": item.evidence_code},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    return FileResponse(path=storage.get_path(item.storage_key), media_type=item.content_type, filename=item.original_filename)
+
+
+@api_router.get("/evidence/{evidence_id}/verify", tags=["Evidence"])
+def verify_evidence_checksum(
+    evidence_id: str,
+    request: Request,
+    current_user: User = Depends(require_permissions("evidence:view")),
+    db: Session = Depends(get_db),
+):
+    item = db.query(EvidenceItem).filter(EvidenceItem.id == evidence_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Evidence item not found.")
+    _assert_prison_scope(current_user, item.prison_id)
+    storage = get_storage_backend()
+    current_sha256 = storage.compute_sha256(item.storage_key)
+    verified = bool(current_sha256 and current_sha256.lower() == item.sha256_checksum.lower())
+    db.add(
+        EvidenceCustodyEvent(
+            evidence_id=item.id,
+            actor_id=current_user.id,
+            actor_name=current_user.full_name,
+            action="CHECKSUM_VERIFIED",
+            purpose=f"SHA-256 verification {'passed' if verified else 'FAILED'}.",
+            source_or_destination="Evidence Vault",
+            checksum_sha256=current_sha256,
+        )
+    )
+    record_audit_event(
+        db,
+        action="EVIDENCE_VERIFIED",
+        resource_type="EVIDENCE",
+        resource_id=item.id,
+        actor=current_user,
+        details={"evidence_code": item.evidence_code, "verified": verified},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    return {
+        "verified": verified,
+        "expected_sha256": item.sha256_checksum,
+        "current_sha256": current_sha256,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "note": (
+            "A checksum match establishes file integrity against the recorded checksum; "
+            "it does not independently prove authenticity or chain of custody."
+        ),
+    }
+
+
+ALLOWED_CUSTODY_ACTIONS = {
+    "COLLECTED",
+    "ACCESSED_VIEWED",
+    "CHECKSUM_VERIFIED",
+    "TRANSFERRED",
+    "EXPORTED",
+    "LEGAL_HOLD_APPLIED",
+    "LEGAL_HOLD_RELEASED",
+    "RELEASED",
+    "DISPOSED",
+}
+
+
+@api_router.post("/evidence/{evidence_id}/custody", response_model=EvidenceDetailOut, status_code=201, tags=["Evidence"])
+def append_custody_event(
+    evidence_id: str,
+    payload: EvidenceCustodyCreate,
+    request: Request,
+    current_user: User = Depends(require_permissions("evidence:view")),
+    db: Session = Depends(get_db),
+):
+    _assert_not_auditor(current_user)
+    item = db.query(EvidenceItem).filter(EvidenceItem.id == evidence_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Evidence item not found.")
+    _assert_prison_scope(current_user, item.prison_id)
+
+    action = payload.action.strip().upper()
+    if action not in ALLOWED_CUSTODY_ACTIONS:
+        raise HTTPException(status_code=400, detail=f"Unsupported custody action '{action}'.")
+    if action in ("RELEASED", "DISPOSED") and item.legal_hold and payload.legal_hold is not False:
+        raise HTTPException(status_code=409, detail="Cannot release or dispose evidence while under legal hold.")
+
+    if payload.legal_hold is not None:
+        item.legal_hold = payload.legal_hold
+        item.status = "LEGAL_HOLD" if payload.legal_hold else "STORED"
+    elif action == "LEGAL_HOLD_APPLIED":
+        item.legal_hold = True
+        item.status = "LEGAL_HOLD"
+    elif action == "LEGAL_HOLD_RELEASED":
+        item.legal_hold = False
+        item.status = "STORED"
+    elif action in ("RELEASED", "DISPOSED"):
+        item.status = action
+
+    db.add(
+        EvidenceCustodyEvent(
+            evidence_id=item.id,
+            actor_id=current_user.id,
+            actor_name=current_user.full_name,
+            action=action,
+            purpose=payload.purpose.strip(),
+            source_or_destination=payload.source_or_destination.strip(),
+            checksum_sha256=item.sha256_checksum,
+        )
+    )
+    record_audit_event(
+        db,
+        action="EVIDENCE_CUSTODY_EVENT",
+        resource_type="EVIDENCE",
+        resource_id=item.id,
+        actor=current_user,
+        details={"evidence_code": item.evidence_code, "custody_action": action},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    return get_evidence_detail(item.id, current_user, db)
+
+
 # ==============================================================================
 # TRANSCRIPT EXPLORER
 # ==============================================================================
@@ -1062,26 +1470,82 @@ def search_transcripts(
     language: Optional[str] = None,
     category: Optional[str] = None,
     recording_id: Optional[str] = None,
+    incident_id: Optional[str] = None,
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
     flagged_only: bool = False,
-    current_user: User = Depends(get_current_user),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    current_user: User = Depends(require_permissions("recordings:view")),
     db: Session = Depends(get_db),
 ):
     query = db.query(TranscriptSegment)
-    if q:
+    perms = get_user_permissions(current_user)
+    if "*" not in perms and current_user.prison_id:
+        allowed_rec_ids = db.query(Recording.id).filter(
+            or_(Recording.prison_id == current_user.prison_id, Recording.prison_id.is_(None))
+        ).subquery()
+        allowed_sess_ids = db.query(LiveSession.id).filter(
+            or_(LiveSession.prison_id == current_user.prison_id, LiveSession.prison_id.is_(None))
+        ).subquery()
+        query = query.filter(
+            or_(
+                TranscriptSegment.recording_id.in_(allowed_rec_ids),
+                TranscriptSegment.live_session_id.in_(allowed_sess_ids),
+            )
+        )
+    if q and q.strip():
         query = query.filter(TranscriptSegment.text.ilike(f"%{q.strip()}%"))
     if language:
         query = query.filter(TranscriptSegment.language_code == language)
     if recording_id:
         query = query.filter(TranscriptSegment.recording_id == recording_id)
+    if incident_id:
+        inc = db.query(Incident).filter(Incident.id == incident_id).first()
+        if not inc:
+            return []
+        _assert_linked_prison_scope(db, current_user, inc.recording_id, inc.live_session_id)
+        if inc.recording_id:
+            query = query.filter(TranscriptSegment.recording_id == inc.recording_id)
+        elif inc.live_session_id:
+            query = query.filter(TranscriptSegment.live_session_id == inc.live_session_id)
+        else:
+            return []
+    if status_filter:
+        matching_recs = db.query(Recording.id).filter(Recording.processing_status == status_filter).subquery()
+        query = query.filter(TranscriptSegment.recording_id.in_(matching_recs))
+    if date_from:
+        try:
+            query = query.filter(TranscriptSegment.created_at >= datetime.fromisoformat(date_from))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_from format; expected ISO-8601.")
+    if date_to:
+        try:
+            query = query.filter(TranscriptSegment.created_at <= datetime.fromisoformat(date_to))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_to format; expected ISO-8601.")
     if flagged_only:
         query = query.filter(TranscriptSegment.is_flagged == True)  # noqa: E712
 
-    segments = query.order_by(TranscriptSegment.created_at.desc()).limit(150).all()
-    rec_map = {r.id: r for r in db.query(Recording).all()}
+    segments = query.order_by(TranscriptSegment.created_at.desc()).offset(offset).limit(limit).all()
+    seg_ids = [s.id for s in segments]
+    rec_ids = {s.recording_id for s in segments if s.recording_id}
+    rec_map = {r.id: r for r in db.query(Recording).filter(Recording.id.in_(rec_ids)).all()} if rec_ids else {}
     det_by_seg = {}
-    for d in db.query(Detection).all():
-        if d.segment_id:
-            det_by_seg[d.segment_id] = d
+    if seg_ids:
+        for d in db.query(Detection).filter(Detection.segment_id.in_(seg_ids)).all():
+            if d.segment_id:
+                det_by_seg[d.segment_id] = d
+    corr_by_seg: Dict[str, List[TranscriptCorrection]] = {}
+    if seg_ids:
+        for c in (
+            db.query(TranscriptCorrection)
+            .filter(TranscriptCorrection.segment_id.in_(seg_ids))
+            .order_by(TranscriptCorrection.version_number.desc())
+            .all()
+        ):
+            corr_by_seg.setdefault(c.segment_id, []).append(c)
 
     results = []
     for s in segments:
@@ -1089,18 +1553,85 @@ def search_transcripts(
         if category and (not det or det.category_code != category):
             continue
         rec = rec_map.get(s.recording_id) if s.recording_id else None
+        corrs = corr_by_seg.get(s.id, [])
+        latest_corr = corrs[0] if corrs else None
         results.append({
             **TranscriptSegmentOut.model_validate(s).model_dump(mode="json"),
             "recording_title": rec.title if rec else None,
             "recording_ref": rec.reference_code if rec else None,
+            "processing_status": rec.processing_status if rec else "COMPLETED",
             "is_demo_data": rec.is_demo_data if rec else False,
             "detection_category": det.category_code if det else "ROUTINE",
             "detection_category_name": det.category_name if det else "Routine Communication",
             "detection_priority": det.priority if det else "INFO",
             "context_classification": det.context_classification if det else "ROUTINE_CONTEXT",
             "explanation": det.explanation if det else "",
+            "correction_count": len(corrs),
+            "latest_correction": TranscriptCorrectionOut.model_validate(latest_corr).model_dump(mode="json") if latest_corr else None,
         })
     return results
+
+
+@api_router.get("/transcripts/segments/{segment_id}/corrections", response_model=List[TranscriptCorrectionOut], tags=["Transcripts"])
+def list_segment_corrections(
+    segment_id: str,
+    current_user: User = Depends(require_permissions("recordings:view")),
+    db: Session = Depends(get_db),
+):
+    seg = db.query(TranscriptSegment).filter(TranscriptSegment.id == segment_id).first()
+    if not seg:
+        raise HTTPException(status_code=404, detail="Transcript segment not found.")
+    _assert_linked_prison_scope(db, current_user, seg.recording_id, seg.live_session_id)
+    rows = (
+        db.query(TranscriptCorrection)
+        .filter(TranscriptCorrection.segment_id == seg.id)
+        .order_by(TranscriptCorrection.version_number.asc())
+        .all()
+    )
+    return [TranscriptCorrectionOut.model_validate(r) for r in rows]
+
+
+@api_router.post("/transcripts/segments/{segment_id}/corrections", response_model=TranscriptCorrectionOut, status_code=201, tags=["Transcripts"])
+def create_segment_correction(
+    segment_id: str,
+    payload: TranscriptCorrectionCreate,
+    request: Request,
+    current_user: User = Depends(require_permissions("recordings:view")),
+    db: Session = Depends(get_db),
+):
+    _assert_not_auditor(current_user)
+    seg = db.query(TranscriptSegment).filter(TranscriptSegment.id == segment_id).first()
+    if not seg:
+        raise HTTPException(status_code=404, detail="Transcript segment not found.")
+    _assert_linked_prison_scope(db, current_user, seg.recording_id, seg.live_session_id)
+    latest_ver = (
+        db.query(func.max(TranscriptCorrection.version_number))
+        .filter(TranscriptCorrection.segment_id == seg.id)
+        .scalar()
+        or 0
+    )
+    corr = TranscriptCorrection(
+        segment_id=seg.id,
+        version_number=latest_ver + 1,
+        original_text=seg.text,
+        corrected_text=payload.corrected_text.strip(),
+        reason=payload.reason.strip(),
+        editor_id=current_user.id,
+        editor_name=current_user.full_name,
+    )
+    db.add(corr)
+    record_audit_event(
+        db,
+        action="TRANSCRIPT_CORRECTED",
+        resource_type="TRANSCRIPT_SEGMENT",
+        resource_id=seg.id,
+        actor=current_user,
+        details={"version_number": corr.version_number, "recording_id": seg.recording_id},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(corr)
+    return TranscriptCorrectionOut.model_validate(corr)
 
 
 # ==============================================================================
@@ -1161,6 +1692,9 @@ def evaluate_text_contextual(
 # ==============================================================================
 # ALERTS
 # ==============================================================================
+SUPPORTED_TRANSLATION_TARGETS = {"en", "kn", "hi", "ta", "te"}
+
+
 @api_router.post("/translate", tags=["Intelligence"])
 def translate_text(
     payload: TranslateRequest,
@@ -1173,9 +1707,15 @@ def translate_text(
 
     text = payload.text.strip()
     target = payload.target_lang.strip().lower()
+    if target not in SUPPORTED_TRANSLATION_TARGETS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported target language '{target}'. Supported: {', '.join(sorted(SUPPORTED_TRANSLATION_TARGETS))}",
+        )
     if not text:
-        return {"translated_text": "", "target_lang": target}
+        return {"translated_text": "", "target_lang": target, "source_language": "und", "text_mode": "TRANSLATION"}
 
+    src_lang = identify_segment_language(text).code
     url = (
         "https://translate.googleapis.com/translate_a/single"
         f"?client=gtx&sl=auto&tl={urllib.parse.quote(target)}&dt=t&q={urllib.parse.quote(text)}"
@@ -1184,10 +1724,28 @@ def translate_text(
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=8) as resp:
             data = _json.loads(resp.read().decode("utf-8"))
-        translated = "".join(part[0] for part in (data[0] or []) if part and part[0])
-        return {"translated_text": translated or text, "target_lang": target}
+        translated = "".join(part[0] for part in (data[0] or []) if part and part[0]).strip()
+        if not translated:
+            raise ValueError("Empty translation response")
+        return {
+            "translated_text": translated,
+            "target_lang": target,
+            "source_language": src_lang,
+            "text_mode": "TRANSLATION",
+        }
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Translation service unavailable: {exc}") from exc
+
+
+ALLOWED_ALERT_TRANSITIONS: Dict[str, set[str]] = {
+    "NEW": {"UNDER_REVIEW", "ACKNOWLEDGED", "CONFIRMED", "FALSE_POSITIVE", "ESCALATED", "RESOLVED"},
+    "ACKNOWLEDGED": {"UNDER_REVIEW", "CONFIRMED", "FALSE_POSITIVE", "ESCALATED", "RESOLVED"},
+    "UNDER_REVIEW": {"CONFIRMED", "FALSE_POSITIVE", "ESCALATED", "RESOLVED"},
+    "CONFIRMED": {"ESCALATED", "RESOLVED"},
+    "ESCALATED": {"RESOLVED"},
+    "FALSE_POSITIVE": set(),
+    "RESOLVED": set(),
+}
 
 
 @api_router.get("/alerts", response_model=List[AlertOut], tags=["Alerts"])
@@ -1195,6 +1753,9 @@ def list_alerts(
     status_filter: Optional[str] = Query(default=None, alias="status"),
     priority: Optional[str] = None,
     category: Optional[str] = None,
+    prison_id: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
     search: Optional[str] = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
@@ -1202,16 +1763,31 @@ def list_alerts(
     db: Session = Depends(get_db),
 ):
     q = db.query(Alert)
-    if "*" not in get_user_permissions(current_user) and current_user.prison_id:
+    perms = get_user_permissions(current_user)
+    if "*" not in perms and current_user.prison_id:
         rec_ids = db.query(Recording.id).filter(or_(Recording.prison_id == current_user.prison_id, Recording.prison_id.is_(None))).subquery()
         sess_ids = db.query(LiveSession.id).filter(or_(LiveSession.prison_id == current_user.prison_id, LiveSession.prison_id.is_(None))).subquery()
         q = q.filter(or_(Alert.recording_id.in_(rec_ids), Alert.live_session_id.in_(sess_ids), Alert.recording_id.is_(None)))
+    elif prison_id:
+        rec_ids = db.query(Recording.id).filter(Recording.prison_id == prison_id).subquery()
+        sess_ids = db.query(LiveSession.id).filter(LiveSession.prison_id == prison_id).subquery()
+        q = q.filter(or_(Alert.recording_id.in_(rec_ids), Alert.live_session_id.in_(sess_ids)))
     if status_filter:
         q = q.filter(Alert.status == status_filter)
     if priority:
         q = q.filter(Alert.priority == priority)
     if category:
         q = q.filter(Alert.category_code == category)
+    if date_from:
+        try:
+            q = q.filter(Alert.created_at >= datetime.fromisoformat(date_from))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_from format; expected ISO-8601.")
+    if date_to:
+        try:
+            q = q.filter(Alert.created_at <= datetime.fromisoformat(date_to))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_to format; expected ISO-8601.")
     if search:
         like = f"%{search.strip()}%"
         q = q.filter(or_(Alert.alert_code.ilike(like), Alert.summary.ilike(like), Alert.excerpt.ilike(like)))
@@ -1236,21 +1812,88 @@ async def update_alert(
     _assert_linked_prison_scope(db, current_user, alert.recording_id, alert.live_session_id)
     history = list(alert.history or [])
     now = datetime.now(timezone.utc)
+    audit_action = "ALERT_UPDATED"
     if payload.status and payload.status != alert.status:
         old_status = alert.status
+        allowed_next = ALLOWED_ALERT_TRANSITIONS.get(old_status, set())
+        if payload.status not in allowed_next:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid alert status transition from '{old_status}' to '{payload.status}'.",
+            )
+        if payload.status in ("FALSE_POSITIVE", "ESCALATED") and not (payload.officer_remarks or alert.officer_remarks or "").strip():
+            raise HTTPException(
+                status_code=400,
+                detail=f"Officer remarks are required when marking an alert as {payload.status}.",
+            )
         alert.status = payload.status
-        if payload.status == "ACKNOWLEDGED" and not alert.acknowledged_at:
+        if payload.status in ("ACKNOWLEDGED", "UNDER_REVIEW") and not alert.acknowledged_at:
             alert.acknowledged_at = now
         if payload.status in ("RESOLVED", "FALSE_POSITIVE"):
             alert.resolved_at = now
             det = db.query(Detection).filter(Detection.id == alert.detection_id).first()
             if det:
                 det.review_status = payload.status
+        elif payload.status == "CONFIRMED":
+            det = db.query(Detection).filter(Detection.id == alert.detection_id).first()
+            if det:
+                det.review_status = "CONFIRMED"
+        elif payload.status == "ESCALATED":
+            audit_action = "ALERT_ESCALATED"
+            esc_remark = (payload.officer_remarks or alert.officer_remarks or "").strip()
+            existing_inc = db.query(Incident).filter(Incident.alert_id == alert.id).first()
+            if existing_inc:
+                existing_inc.status = "ESCALATED"
+                if esc_remark:
+                    existing_inc.officer_remarks = esc_remark
+                inc_hist = list(existing_inc.review_history or [])
+                inc_hist.append({
+                    "timestamp": now.isoformat(),
+                    "actor": current_user.full_name,
+                    "action": "ESCALATED_FROM_ALERT",
+                    "note": esc_remark or f"Escalated from alert {alert.alert_code}.",
+                })
+                existing_inc.review_history = inc_hist
+            else:
+                det = db.query(Detection).filter(Detection.id == alert.detection_id).first()
+                inc = Incident(
+                    reference_code=f"INC-{now.strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}",
+                    alert_id=alert.id,
+                    detection_id=alert.detection_id,
+                    recording_id=alert.recording_id,
+                    live_session_id=alert.live_session_id,
+                    category_code=alert.category_code,
+                    category_name=alert.category_name,
+                    priority=alert.priority,
+                    status="ESCALATED",
+                    title=f"Escalated Alert: {alert.category_name} ({alert.alert_code})",
+                    transcript_excerpt=(alert.excerpt or "")[:500],
+                    start_time_sec=alert.timestamp_sec,
+                    end_time_sec=det.end_time_sec if det else alert.timestamp_sec,
+                    officer_remarks=(payload.officer_remarks or alert.officer_remarks or "").strip(),
+                    detection_metadata={
+                        "escalated_from_alert": alert.alert_code,
+                        "escalated_by": current_user.full_name,
+                    },
+                    review_history=[
+                        {
+                            "timestamp": now.isoformat(),
+                            "actor": current_user.full_name,
+                            "action": "ESCALATED_FROM_ALERT",
+                            "note": (payload.officer_remarks or alert.officer_remarks or "").strip(),
+                        }
+                    ],
+                    is_auto_generated=False,
+                    is_demo_data=alert.is_demo_data,
+                )
+                db.add(inc)
         history.append({
             "timestamp": now.isoformat(),
             "actor": current_user.full_name,
+            "previous_status": old_status,
+            "new_status": payload.status,
             "action": f"STATUS_{payload.status}",
-            "note": payload.officer_remarks or f"Changed status from {old_status} to {payload.status}.",
+            "note": (payload.officer_remarks or "").strip() or f"Changed status from {old_status} to {payload.status}.",
         })
     if payload.assigned_to_id is not None:
         alert.assigned_to_id = payload.assigned_to_id or None
@@ -1259,7 +1902,7 @@ async def update_alert(
     alert.history = history
     record_audit_event(
         db,
-        action="ALERT_UPDATED",
+        action=audit_action,
         resource_type="ALERT",
         resource_id=alert.id,
         actor=current_user,
@@ -1268,7 +1911,20 @@ async def update_alert(
     db.commit()
     db.refresh(alert)
     out = _serialize_alert(alert, _user_name_map(db))
-    await alert_hub.broadcast("alert.updated", out.model_dump(mode="json"))
+    alert_prison_id: Optional[str] = None
+    if alert.recording_id:
+        r_obj = db.query(Recording.prison_id).filter(Recording.id == alert.recording_id).first()
+        alert_prison_id = r_obj[0] if r_obj else None
+    elif alert.live_session_id:
+        s_obj = db.query(LiveSession.prison_id).filter(LiveSession.id == alert.live_session_id).first()
+        alert_prison_id = s_obj[0] if s_obj else None
+    event_name = {
+        "CONFIRMED": "alert.confirmed",
+        "FALSE_POSITIVE": "alert.false_positive",
+        "ESCALATED": "alert.escalated",
+        "RESOLVED": "alert.resolved",
+    }.get(alert.status, "alert.updated")
+    await alert_hub.broadcast(event_name, out.model_dump(mode="json"), prison_id=alert_prison_id)
     return out
 
 
@@ -1279,6 +1935,7 @@ async def update_alert(
 def list_incidents(
     status_filter: Optional[str] = Query(default=None, alias="status"),
     priority: Optional[str] = None,
+    search: Optional[str] = None,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     current_user: User = Depends(require_permissions("incidents:view")),
@@ -1292,6 +1949,9 @@ def list_incidents(
         q = q.filter(Incident.status == status_filter)
     if priority:
         q = q.filter(Incident.priority == priority)
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(or_(Incident.reference_code.ilike(like), Incident.title.ilike(like), Incident.transcript_excerpt.ilike(like)))
     names = _user_name_map(db)
     return [_serialize_incident(i, names) for i in q.order_by(Incident.created_at.desc()).offset(offset).limit(limit).all()]
 
@@ -1335,6 +1995,18 @@ def update_incident(
             "note": payload.officer_remarks or f"Updated from {old} to {payload.status}.",
         })
     if payload.assigned_to_id is not None:
+        if payload.assigned_to_id:
+            assignee = db.query(User).filter(User.id == payload.assigned_to_id, User.is_active == True).first()  # noqa: E712
+            if not assignee:
+                raise HTTPException(status_code=404, detail="Assigned officer not found.")
+            if "*" not in get_user_permissions(current_user) and current_user.prison_id and assignee.prison_id and assignee.prison_id != current_user.prison_id:
+                raise HTTPException(status_code=403, detail="Cannot assign incident to an officer from another prison.")
+            history.append({
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "actor": current_user.full_name,
+                "action": "ASSIGNED",
+                "note": f"Assigned to {assignee.full_name}.",
+            })
         inc.assigned_to_id = payload.assigned_to_id or None
     if payload.officer_remarks is not None:
         inc.officer_remarks = payload.officer_remarks
@@ -1621,14 +2293,7 @@ async def transcribe_live_chunk(
             asr_confidence=seg_data.confidence,
             live_session=session,
             segment_index=idx,
-<<<<<<< HEAD
             neighbor_context=_recent_live_context(db, session.id),
-=======
-            neighbor_context=neighbor,
-            source_language_code=seg_data.detected_language or lang_arg,
-            text_mode=seg_data.text_mode,
-            translated_text=seg_data.translated_text,
->>>>>>> upstream/main
             is_demo_data=False,
         )
         idx += 1
@@ -1642,7 +2307,7 @@ async def transcribe_live_chunk(
 
     db.commit()
     for alert in created_alerts:
-        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"))
+        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"), prison_id=session.prison_id)
 
     return {"status": "COMPLETED", "engine": asr_res.engine, "items": items}
 
@@ -1674,7 +2339,7 @@ async def submit_live_segment(
     db.commit()
     names = _user_name_map(db)
     if alert:
-        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"))
+        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"), prison_id=session.prison_id)
     return {
         "segment": TranscriptSegmentOut.model_validate(seg).model_dump(mode="json"),
         "detection": DetectionOut.model_validate(det).model_dump(mode="json"),
@@ -1700,16 +2365,49 @@ async def websocket_alerts(websocket: WebSocket, token: Optional[str] = Query(de
     try:
         user = db.query(User).filter(User.id == user_id, User.is_active == True).first()  # noqa: E712
         perms = set(user.role.permissions or []) if (user and user.role) else set()
+        role_code = user.role.code if (user and user.role) else ""
         if not user or ("*" not in perms and "alerts:view" not in perms):
+            record_audit_event(
+                db,
+                action="WS_ALERTS_REJECTED",
+                resource_type="WEBSOCKET",
+                actor=user,
+                details={"reason": "missing_alerts_view_permission", "close_code": 4403},
+            )
+            db.commit()
             await websocket.close(code=4403)
             return
+        user_prison_id = user.prison_id
+        record_audit_event(
+            db,
+            action="WS_ALERTS_CONNECTED",
+            resource_type="WEBSOCKET",
+            actor=user,
+            details={"prison_id": user_prison_id},
+        )
+        db.commit()
     finally:
         db.close()
 
-    await alert_hub.connect(websocket)
+    await alert_hub.connect(
+        websocket,
+        user_id=str(user_id or ""),
+        role_code=role_code,
+        permissions=perms,
+        prison_id=user_prison_id,
+    )
     try:
         while True:
-            await websocket.receive_text()
+            raw = await websocket.receive_text()
+            if raw.strip().lower() == "ping":
+                await websocket.send_json({"type": "pong", "timestamp": datetime.now(timezone.utc).isoformat()})
+                continue
+            try:
+                msg = json.loads(raw)
+                if isinstance(msg, dict) and msg.get("type") == "ping":
+                    await websocket.send_json({"type": "pong", "timestamp": datetime.now(timezone.utc).isoformat()})
+            except Exception:
+                pass
     except WebSocketDisconnect:
         alert_hub.disconnect(websocket)
     except Exception:
@@ -1900,12 +2598,35 @@ def export_incidents_csv(
 # ==============================================================================
 # ADMINISTRATION
 # ==============================================================================
+def _is_super_admin(user: User) -> bool:
+    return bool(user.role and user.role.code.upper() == "SUPER_ADMIN")
+
+
+def _active_super_admin_count(db: Session) -> int:
+    sa_role = db.query(Role).filter(Role.code == "SUPER_ADMIN").first()
+    if not sa_role:
+        return 0
+    return db.query(func.count(User.id)).filter(User.role_id == sa_role.id, User.is_active == True).scalar() or 0  # noqa: E712
+
+
 @api_router.get("/admin/users", response_model=List[UserSummary], tags=["Administration"])
 def admin_list_users(
+    search: Optional[str] = None,
+    prison_id: Optional[str] = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(require_permissions("audit:view")),
     db: Session = Depends(get_db),
 ):
-    return [UserSummary.model_validate(u) for u in db.query(User).order_by(User.created_at.asc()).all()]
+    q = db.query(User)
+    if "*" not in get_user_permissions(current_user) and current_user.prison_id:
+        q = q.filter(User.prison_id == current_user.prison_id)
+    elif prison_id:
+        q = q.filter(User.prison_id == prison_id)
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(or_(User.full_name.ilike(like), User.email.ilike(like), User.facility.ilike(like)))
+    return [UserSummary.model_validate(u) for u in q.order_by(User.created_at.asc()).offset(offset).limit(limit).all()]
 
 
 @api_router.post("/admin/users", response_model=UserSummary, status_code=201, tags=["Administration"])
@@ -1914,9 +2635,12 @@ def admin_create_user(
     current_user: User = Depends(require_permissions("*")),
     db: Session = Depends(get_db),
 ):
+    target_role_code = payload.role_code.upper()
+    if target_role_code == "SUPER_ADMIN" and not _is_super_admin(current_user):
+        raise HTTPException(status_code=403, detail="Only SUPER_ADMIN may create another SUPER_ADMIN account.")
     if db.query(User).filter(User.email == payload.email.lower()).first():
         raise HTTPException(status_code=409, detail="A user with this email already exists.")
-    role = db.query(Role).filter(Role.code == payload.role_code.upper()).first()
+    role = db.query(Role).filter(Role.code == target_role_code).first()
     if not role:
         raise HTTPException(status_code=400, detail=f"Invalid role code: {payload.role_code}")
     user = User(
@@ -1946,6 +2670,8 @@ def admin_update_user(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found.")
+    if _is_super_admin(user) and not _is_super_admin(current_user):
+        raise HTTPException(status_code=403, detail="Only SUPER_ADMIN may modify a SUPER_ADMIN account.")
     if payload.full_name is not None:
         user.full_name = payload.full_name
     if payload.badge_number is not None:
@@ -1957,15 +2683,41 @@ def admin_update_user(
     if payload.is_active is not None:
         if user.id == current_user.id and not payload.is_active:
             raise HTTPException(status_code=400, detail="Administrators cannot deactivate their own account.")
+        if _is_super_admin(user) and not payload.is_active and _active_super_admin_count(db) <= 1:
+            raise HTTPException(status_code=409, detail="Cannot deactivate the last active SUPER_ADMIN account.")
         user.is_active = payload.is_active
     if payload.role_code is not None:
         if user.id == current_user.id:
             raise HTTPException(status_code=400, detail="Administrators cannot modify their own role.")
-        role = db.query(Role).filter(Role.code == payload.role_code.upper()).first()
+        target_role_code = payload.role_code.upper()
+        if target_role_code == "SUPER_ADMIN" and not _is_super_admin(current_user):
+            raise HTTPException(status_code=403, detail="Only SUPER_ADMIN may assign the SUPER_ADMIN role.")
+        if _is_super_admin(user) and target_role_code != "SUPER_ADMIN" and _active_super_admin_count(db) <= 1:
+            raise HTTPException(status_code=409, detail="Cannot demote the last active SUPER_ADMIN account.")
+        role = db.query(Role).filter(Role.code == target_role_code).first()
         if not role:
             raise HTTPException(status_code=400, detail="Invalid role code.")
         user.role_id = role.id
-    record_audit_event(db, action="USER_UPDATED", resource_type="USER", resource_id=user.id, actor=current_user)
+    record_audit_event(db, action="USER_UPDATED", resource_type="USER", resource_id=user.id, actor=current_user, details={"is_active": user.is_active})
+    db.commit()
+    db.refresh(user)
+    return UserSummary.model_validate(user)
+
+
+@api_router.post("/admin/users/{user_id}/reset-password", response_model=UserSummary, tags=["Administration"])
+def admin_reset_user_password(
+    user_id: str,
+    payload: PasswordResetRequest,
+    current_user: User = Depends(require_permissions("*")),
+    db: Session = Depends(get_db),
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if _is_super_admin(user) and not _is_super_admin(current_user):
+        raise HTTPException(status_code=403, detail="Only SUPER_ADMIN may reset a SUPER_ADMIN password.")
+    user.password_hash = hash_password(payload.new_password)
+    record_audit_event(db, action="USER_PASSWORD_RESET", resource_type="USER", resource_id=user.id, actor=current_user)
     db.commit()
     db.refresh(user)
     return UserSummary.model_validate(user)
@@ -2127,22 +2879,98 @@ def delete_audio_source(
     return None
 
 
+def _build_audit_query(
+    db: Session,
+    action: Optional[str] = None,
+    actor: Optional[str] = None,
+    resource_type: Optional[str] = None,
+    search: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+):
+    q = db.query(AuditLog)
+    if action and action.strip():
+        q = q.filter(AuditLog.action.ilike(f"%{action.strip()}%"))
+    if actor and actor.strip():
+        like = f"%{actor.strip()}%"
+        q = q.filter(or_(AuditLog.actor_email.ilike(like), AuditLog.actor_role.ilike(like)))
+    if resource_type and resource_type.strip():
+        q = q.filter(AuditLog.resource_type == resource_type.strip().upper())
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        q = q.filter(or_(AuditLog.action.ilike(like), AuditLog.actor_email.ilike(like), AuditLog.resource_type.ilike(like), AuditLog.resource_id.ilike(like)))
+    if date_from:
+        try:
+            q = q.filter(AuditLog.created_at >= datetime.fromisoformat(date_from))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_from format; expected ISO-8601.")
+    if date_to:
+        try:
+            q = q.filter(AuditLog.created_at <= datetime.fromisoformat(date_to))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_to format; expected ISO-8601.")
+    return q
+
+
 @api_router.get("/admin/audit-logs", response_model=List[AuditLogOut], tags=["Administration"])
 def list_audit_logs(
-    limit: int = Query(default=100, le=500),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     action: Optional[str] = None,
+    actor: Optional[str] = None,
+    resource_type: Optional[str] = None,
+    search: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
     current_user: User = Depends(require_permissions("audit:view")),
     db: Session = Depends(get_db),
 ):
-    q = db.query(AuditLog)
-    if action:
-        q = q.filter(AuditLog.action.ilike(f"%{action}%"))
-    return [AuditLogOut.model_validate(l) for l in q.order_by(AuditLog.created_at.desc()).limit(limit).all()]
+    q = _build_audit_query(db, action=action, actor=actor, resource_type=resource_type, search=search, date_from=date_from, date_to=date_to)
+    return [AuditLogOut.model_validate(l) for l in q.order_by(AuditLog.created_at.desc()).offset(offset).limit(limit).all()]
+
+
+@api_router.get("/admin/audit-logs/export.csv", tags=["Administration"])
+def export_audit_logs_csv(
+    action: Optional[str] = None,
+    actor: Optional[str] = None,
+    resource_type: Optional[str] = None,
+    current_user: User = Depends(require_permissions("audit:view")),
+    db: Session = Depends(get_db),
+):
+    rows = _build_audit_query(db, action=action, actor=actor, resource_type=resource_type).order_by(AuditLog.created_at.desc()).limit(1000).all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id", "created_at", "action", "actor_email", "actor_role", "resource_type", "resource_id", "ip_address"])
+    for r in rows:
+        writer.writerow([r.id, r.created_at.isoformat() if r.created_at else "", r.action, r.actor_email, r.actor_role, r.resource_type, r.resource_id or "", r.ip_address or ""])
+    record_audit_event(db, action="AUDIT_LOGS_EXPORTED", resource_type="AUDIT_LOG", actor=current_user, details={"count": len(rows)})
+    db.commit()
+    return Response(content=buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="prison360_audit_logs.csv"'})
+
+
+SECRET_SETTING_MARKERS = ("secret", "password", "token", "api_key", "jwt", "private_key")
+
+
+def _is_secret_key(key: str) -> bool:
+    low = key.lower()
+    return any(m in low for m in SECRET_SETTING_MARKERS)
 
 
 @api_router.get("/admin/settings", response_model=List[SystemSettingOut], tags=["Administration"])
-def list_settings(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return [SystemSettingOut.model_validate(s) for s in db.query(SystemSetting).order_by(SystemSetting.key.asc()).all()]
+def list_settings(
+    current_user: User = Depends(require_permissions("audit:view")),
+    db: Session = Depends(get_db),
+):
+    rows = db.query(SystemSetting).order_by(SystemSetting.key.asc()).all()
+    out: List[SystemSettingOut] = []
+    for s in rows:
+        item = SystemSettingOut.model_validate(s)
+        if _is_secret_key(s.key):
+            item.value = {"redacted": True}
+        else:
+            item.value = {k: ("***REDACTED***" if _is_secret_key(str(k)) else v) for k, v in (s.value or {}).items()}
+        out.append(item)
+    return out
 
 
 @api_router.patch("/admin/settings/{key}", response_model=SystemSettingOut, tags=["Administration"])
@@ -2152,11 +2980,15 @@ def update_setting(
     current_user: User = Depends(require_permissions("*")),
     db: Session = Depends(get_db),
 ):
+    if _is_secret_key(key) or any(_is_secret_key(str(k)) for k in (payload.value or {}).keys()):
+        raise HTTPException(status_code=400, detail="Secret values must be managed via environment variables, not database settings.")
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     if not setting:
         raise HTTPException(status_code=404, detail="Setting not found.")
+    prev_val = setting.value
     setting.value = payload.value
-    record_audit_event(db, action="SETTING_UPDATED", resource_type="SETTING", resource_id=key, actor=current_user)
+    _bump_config_version(db, f"Updated setting {key}", current_user)
+    record_audit_event(db, action="SETTING_UPDATED", resource_type="SETTING", resource_id=key, actor=current_user, details={"previous": prev_val, "new": payload.value})
     db.commit()
     db.refresh(setting)
     return SystemSettingOut.model_validate(setting)

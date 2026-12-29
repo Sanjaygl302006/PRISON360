@@ -119,8 +119,15 @@ def test_asr_uses_transcribe_task_and_native_script_prompts(tmp_path):
     adapter = FasterWhisperAdapter(model_size="small")
     adapter._available = True
     adapter._model = DummyModel()
+    adapter._prepare_16k_mono_wav = lambda p: p
+    import wave
+
     dummy_audio = tmp_path / "sample.wav"
-    dummy_audio.write_bytes(b"RIFF")
+    with wave.open(str(dummy_audio), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"\x00\x00" * 3200)
 
     res = adapter.transcribe_file(dummy_audio, language="kn")
     assert res.status == "COMPLETED"
@@ -225,8 +232,15 @@ def test_asr_low_confidence_routes_to_mixed(tmp_path):
     adapter = FasterWhisperAdapter(model_size="small", lid_confidence_floor=0.55)
     adapter._available = True
     adapter._model = DummyLowConfModel()
+    adapter._prepare_16k_mono_wav = lambda p: p
+    import wave
+
     dummy_audio = tmp_path / "sample.wav"
-    dummy_audio.write_bytes(b"RIFF")
+    with wave.open(str(dummy_audio), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"\x00\x00" * 3200)
 
     res = adapter.transcribe_file(dummy_audio, language="mixed")
     assert res.status == "COMPLETED"

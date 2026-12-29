@@ -17,6 +17,8 @@ backend/.pytest_cache/
 # Local Database & Evidence Vault (NEVER commit sensitive recordings)
 /data/
 backend/data/
+models/
+backend/models/
 *.db
 *.db-shm
 *.db-wal

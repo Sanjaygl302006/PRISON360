@@ -1,10 +1,6 @@
 "use client";
 
-<<<<<<< HEAD
-import React, { useEffect, useMemo, useRef, useState } from "react";
-=======
-import React, { useCallback, useEffect, useRef, useState } from "react";
->>>>>>> upstream/main
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -13,6 +9,7 @@ import {
   Bell,
   CalendarCheck,
   CheckCheck,
+  ChevronRight,
   ClipboardCheck,
   ClipboardList,
   Database,
@@ -25,6 +22,7 @@ import {
   Radio,
   ScrollText,
   Settings,
+  Shield,
   ShieldAlert,
   Sparkles,
   User,
@@ -34,9 +32,8 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { apiFetch, WS_BASE } from "@/lib/api";
+import { apiFetch, getStoredToken, WS_BASE } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { getStoredToken, WS_BASE } from "@/lib/api";
 import { formatDuration } from "@/lib/format";
 import { PriorityBadge } from "@/components/Badges";
 import type { AlertItem } from "@/types";
@@ -91,9 +88,6 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/audit-logs", label: "Audit Logs", icon: ScrollText, group: "Governance", permission: "audit:view" },
 ];
 
-<<<<<<< HEAD
-const GROUP_ORDER: Array<NavItem["group"]> = ["Operations", "Intelligence", "Governance"];
-
 const KN_NAV_LABELS: Record<string, string> = {
   Overview: "ಅವಲೋಕನ",
   "Live Monitoring": "ನೇರ ಮೇಲ್ವಿಚಾರಣೆ",
@@ -108,6 +102,12 @@ const KN_NAV_LABELS: Record<string, string> = {
   Administration: "ಆಡಳಿತ",
   "Audit Logs": "ಲೆಕ್ಕಪರಿಶೋಧನೆ",
   Operations: "ಕಾರ್ಯಾಚರಣೆ",
+  "Visits & Duty": "ಭೇಟಿ ಮತ್ತು ಕರ್ತವ್ಯ",
+  "Visit Dashboard": "ಭೇಟಿ ಅವಲೋಕನ",
+  "Book Visit (Allotment)": "ಭೇಟಿ ಬುಕಿಂಗ್",
+  "Records & Shifts": "ದಾಖಲೆಗಳು ಮತ್ತು ಪಾಳಿ",
+  "My Visit Assignments": "ನನ್ನ ಭೇಟಿ ಕರ್ತವ್ಯ",
+  "Annotation Studio": "ಟಿಪ್ಪಣಿ ಸ್ಟುಡಿಯೋ",
   Intelligence: "ಗುಪ್ತಚರ",
   Governance: "ಆಡಳಿತ",
 };
@@ -122,17 +122,26 @@ function routeBreadcrumb(pathname: string): string[] {
   });
 }
 
-=======
->>>>>>> upstream/main
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, token, loading, logout, hasPermission } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-<<<<<<< HEAD
   const [collapsed, setCollapsed] = useState(false);
   const [popupAlert, setPopupAlert] = useState<AlertItem | null>(null);
-  const [soundMuted, setSoundMuted] = useState(false);
+  const [wsStatus, setWsStatus] = useState<"CONNECTED" | "RECONNECTING" | "DISCONNECTED">("DISCONNECTED");
+  const [unreadAlertCount, setUnreadAlertCount] = useState(0);
+  const [soundMuted, setSoundMuted] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem("prison360_alert_muted") === "true";
+  });
+  const toggleSoundMute = () => {
+    setSoundMuted((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") window.localStorage.setItem("prison360_alert_muted", String(next));
+      return next;
+    });
+  };
   const [uiLang, setUiLang] = useState<"en" | "kn">(() => {
     if (typeof window === "undefined") return "en";
     return window.localStorage.getItem("prison360_ui_lang") === "kn" ? "kn" : "en";
@@ -147,6 +156,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
   const mutedRef = useRef(false);
   const seenAlertsRef = useRef<Set<string>>(new Set());
+  const seenEventIdsRef = useRef<Set<string>>(new Set());
   const audioCtxRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
@@ -214,8 +224,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
     let retryDelay = 2000;
     let stopped = false;
+
+    const recoverUnreadAlerts = async () => {
+      try {
+        const list = await apiFetch<AlertItem[]>("/alerts?status=NEW&limit=20");
+        if (!stopped && Array.isArray(list)) {
+          setUnreadAlertCount(list.length);
+          list.forEach((a) => seenAlertsRef.current.add(a.id));
+        }
+      } catch {
+        // Ignore transient recovery failure
+      }
+    };
 
     const connect = () => {
       if (stopped) return;
@@ -223,30 +246,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ws = new WebSocket(`${WS_BASE}/ws/alerts?token=${encodeURIComponent(token)}`);
         ws.onopen = () => {
           retryDelay = 2000;
+          setWsStatus("CONNECTED");
+          recoverUnreadAlerts();
+          if (heartbeatTimer) clearInterval(heartbeatTimer);
+          heartbeatTimer = setInterval(() => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: "ping" }));
+            }
+          }, 25000);
         };
         ws.onmessage = (ev) => {
           try {
             const msg = JSON.parse(ev.data);
-            if (msg?.event === "alert.created" && msg?.data) {
+            if (msg?.type === "pong") return;
+            if (msg?.event_id) {
+              if (seenEventIdsRef.current.has(msg.event_id)) return;
+              seenEventIdsRef.current.add(msg.event_id);
+            }
+            if ((msg?.event === "alert.created" || msg?.event_type === "ALERT_CREATED") && msg?.data) {
               const alert = msg.data as AlertItem;
               if (seenAlertsRef.current.has(alert.id)) return;
               seenAlertsRef.current.add(alert.id);
+              setUnreadAlertCount((c) => c + 1);
               setPopupAlert(alert);
               playAlertSound(alert.priority);
               window.dispatchEvent(new CustomEvent("prison360:alert", { detail: alert }));
+            } else if (msg?.event?.startsWith("alert.") && msg?.data) {
+              recoverUnreadAlerts();
+              window.dispatchEvent(new CustomEvent("prison360:alert_updated", { detail: msg.data }));
             }
           } catch {
             // Ignore malformed message
           }
         };
         ws.onclose = () => {
+          if (heartbeatTimer) clearInterval(heartbeatTimer);
           if (!stopped) {
+            setWsStatus("RECONNECTING");
             reconnectTimer = setTimeout(connect, retryDelay);
             retryDelay = Math.min(15000, retryDelay * 2);
           }
         };
       } catch {
         if (!stopped) {
+          setWsStatus("RECONNECTING");
           reconnectTimer = setTimeout(connect, retryDelay);
           retryDelay = Math.min(15000, retryDelay * 2);
         }
@@ -256,12 +299,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     connect();
     return () => {
       stopped = true;
+      setWsStatus("DISCONNECTED");
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (ws) ws.close();
     };
   }, [canViewAlerts]);
-=======
->>>>>>> upstream/main
 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -409,6 +452,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .join("");
   }, [user]);
 
+  const crumbs = useMemo(() => {
+    const item = NAV_ITEMS.find((n) => (n.href === "/" ? pathname === "/" : pathname.startsWith(n.href)));
+    if (item) return [item.group, item.label];
+    const parts = pathname.split("/").filter(Boolean);
+    return parts.length > 0 ? parts.map((p) => p.charAt(0).toUpperCase() + p.slice(1)) : ["Overview"];
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
+
   if (pathname === "/login") {
     return <>{children}</>;
   }
@@ -441,7 +500,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }
 
-<<<<<<< HEAD
   const sidebarContent = (isMobile = false) => {
     const isNarrow = !isMobile && collapsed;
     return (
@@ -459,239 +517,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
                 <div className="text-[9px] uppercase tracking-[0.14em] text-white/65 mt-1 truncate">
                   Voice Intelligence
-=======
-  async function markAllRead() {
-    try {
-      await apiFetch("/notifications/read-all", { method: "POST" });
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-    } catch {
-      // ignore
-    }
-  }
-
-  const sidebarContent = () => (
-    <div className="flex flex-col h-full bg-[#0F2418] text-[#E6ECE7] border-r border-[#1F3D2B] select-none">
-      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4" aria-label="Primary navigation">
-        {GROUP_ORDER.map((group) => {
-          const items = visibleItems.filter((i) => i.group === group);
-          if (items.length === 0) return null;
-          return (
-            <div key={group} className="space-y-0.5">
-              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#8FA896]">
-                {group}
-              </div>
-              {items.map((item) => {
-                const Icon = item.icon;
-                const isActive =
-                  item.href === "/"
-                    ? pathname === "/"
-                    : item.href === "/visits"
-                      ? pathname === "/visits"
-                      : pathname.startsWith(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileOpen(false)}
-                    className={`flex items-center gap-2.5 px-3 py-2 text-[13px] rounded transition-colors ${
-                      isActive
-                        ? "bg-[#244934] text-white font-semibold border-l-2 border-[#E5B84B]"
-                        : "text-[#D4E0D7] hover:bg-[#173323] hover:text-white border-l-2 border-transparent"
-                    }`}
-                  >
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#E5B84B]" : "text-[#9FC0AA]"}`} />
-                    <span className="truncate">{item.label}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          );
-        })}
-      </nav>
-
-      {/* Bottom Karnataka Prisons Watchtower Graphic */}
-      <div className="mt-auto border-t border-[#1D3B29] bg-[#0B1C12] relative overflow-hidden">
-        <div className="relative">
-          <img
-            src="/images/sidebar-watchtower.png"
-            alt="Karnataka Prisons Watchtower"
-            className="w-full h-24 object-cover object-top block"
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#0F2418]/40 via-transparent to-[#0B1C12]" />
-        </div>
-        <div className="px-4 pb-3.5 -mt-2 relative z-10 text-center">
-          <div className="font-display text-[14px] font-bold text-white tracking-tight">
-            Karnataka Prisons
-          </div>
-          <div className="text-[10.5px] text-[#9BB2A2] tracking-wide mt-0.5">
-            Security | Reform | Rehabilitation
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-
-  return (
-    <div className="min-h-screen flex flex-col bg-[#F6F5EF] text-ink">
-      {/* Top Karnataka Prisons Header */}
-      <header className="h-16 bg-[#0F2619] text-white border-b border-[#244A34] sticky top-0 z-40 px-4 sm:px-6 flex items-center justify-between gap-4">
-        <div className="hidden md:block absolute right-48 top-0 h-full w-[520px] pointer-events-none select-none overflow-hidden">
-          <img
-            src="/images/header-prison-bg.png"
-            alt=""
-            className="w-full h-full object-cover object-center opacity-85"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0F2619] via-[#0F2619]/25 to-[#0F2619]" />
-        </div>
-
-        <div className="flex items-center gap-3.5 min-w-0 relative z-10">
-          <button
-            onClick={() => setMobileOpen(true)}
-            className="lg:hidden p-1.5 text-[#D4E0D7] hover:text-white border border-[#2C553D] rounded"
-            aria-label="Open navigation"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-
-          <Link href={roleCode === "CONSTABLE" ? "/constable" : "/"} className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="/images/karnataka-emblem.png"
-              alt="Government of Karnataka"
-              className="w-11 h-9 object-contain shrink-0"
-            />
-            <div className="hidden sm:block leading-tight">
-              <div className="text-[13px] font-semibold text-white tracking-tight">
-                Government of Karnataka
-              </div>
-              <div className="text-[11px] text-[#B7C9BD]">Home Department – Prisons</div>
-            </div>
-          </Link>
-
-          <div className="hidden sm:block h-8 w-px bg-[#2D543D] mx-1" />
-
-          <div className="min-w-0">
-            <div className="font-display text-[20px] font-extrabold tracking-tight leading-none">
-              <span className="text-white">PRISON</span>
-              <span className="text-[#E5B84B]">360</span>
-            </div>
-            <div className="text-[11px] text-[#C5D5CA] truncate mt-0.5 hidden md:block">
-              Visit &amp; Constable Allotment Platform
-            </div>
-          </div>
-        </div>
-
-        {/* Right Header Controls */}
-        <div className="flex items-center gap-3 shrink-0 relative z-20">
-          {/* Notification Bell + Dropdown */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setNotifOpen((o) => !o)}
-              className="relative p-2 text-[#DCE7DF] hover:text-white hover:bg-[#1E442E] rounded-full transition-colors"
-              title="Notifications"
-              aria-label="Notifications"
-            >
-              <Bell className="w-5 h-5" />
-              {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 min-w-4 h-4 px-1 text-[10px] font-bold bg-[#C63838] text-white rounded-full flex items-center justify-center leading-none tabular-nums">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-
-            {notifOpen && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white text-[#17231B] border border-[#DCD8C8] rounded-lg shadow-xl z-50 overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#153523] text-white flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold">Notifications ({unreadCount} unread)</span>
-                  <div className="flex items-center gap-2">
-                    {pushPerm === "default" && (
-                      <button
-                        type="button"
-                        onClick={enableBrowserPush}
-                        className="px-2 py-0.5 text-[10.5px] font-semibold bg-[#E5B84B] text-[#0F2619] rounded"
-                      >
-                        Enable Push
-                      </button>
-                    )}
-                    {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={markAllRead}
-                        className="text-[11.5px] text-[#E5B84B] hover:underline inline-flex items-center gap-1"
-                      >
-                        <CheckCheck className="w-3.5 h-3.5" /> Mark all read
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="max-h-80 overflow-y-auto divide-y divide-[#ECE9DC]">
-                  {notifications.length === 0 ? (
-                    <div className="p-5 text-center text-[12.5px] text-[#5B6B5E]">
-                      No notifications yet.
-                    </div>
-                  ) : (
-                    notifications.map((n) => (
-                      <div
-                        key={n.id}
-                        className={`p-3 text-[12.5px] ${n.is_read ? "bg-white" : "bg-[#FAF6E6]"}`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="font-semibold text-[#14291D]">{n.title}</div>
-                          {!n.is_read && (
-                            <button
-                              type="button"
-                              onClick={() => markRead(n.id)}
-                              className="text-[11px] font-semibold text-[#184029] hover:underline shrink-0"
-                            >
-                              Mark read
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-[#4C5D52] mt-1 leading-snug">{n.message}</p>
-                        <div className="text-[10.5px] text-[#728075] mt-1">
-                          {new Date(n.created_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST
-                        </div>
-                      </div>
-                    ))
-                  )}
->>>>>>> upstream/main
                 </div>
               </div>
             )}
-          </div>
-
-          <div className="flex items-center gap-2.5 pl-3 border-l border-[#2B513B]">
-            <div className="w-8 h-8 rounded-full bg-[#244934] border border-[#4C775D] flex items-center justify-center text-[#E6ECE7]">
-              <User className="w-4 h-4" />
-            </div>
-            <div className="hidden sm:block leading-tight">
-              <div className="text-[12.5px] font-semibold text-white">{user.full_name}</div>
-              <div className="text-[10.5px] text-[#B5C8BB]">{roleCode}</div>
-            </div>
+          </Link>
+          {!isMobile && (
             <button
-<<<<<<< HEAD
-              onClick={() => setCollapsed(true)}
+              onClick={() => setCollapsed((c) => !c)}
               className="p-1 text-white/70 hover:text-white rounded-md"
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
-=======
-              type="button"
-              onClick={() => {
-                logout();
-                router.replace("/login");
-              }}
-              title="Sign out"
-              aria-label="Sign out"
-              className="p-1.5 text-[#C5D5CA] hover:text-white hover:bg-[#1E442E] rounded transition-colors"
->>>>>>> upstream/main
+              title={isNarrow ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label={isNarrow ? "Expand sidebar" : "Collapse sidebar"}
             >
-              <LogOut className="w-4 h-4" />
+              {isNarrow ? <ChevronRight className="w-4 h-4" /> : <X className="w-4 h-4" />}
             </button>
-          </div>
+          )}
         </div>
-      </header>
 
-<<<<<<< HEAD
         {/* Navigation Groups */}
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Primary navigation">
           {GROUP_ORDER.map((group) => {
@@ -713,6 +554,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <Link
                         key={item.href}
                         href={item.href}
+                        aria-current={isActive ? "page" : undefined}
                         onClick={() => setMobileOpen(false)}
                         title={isNarrow ? displayLabel : undefined}
                         className={`flex items-center ${isNarrow ? "justify-center px-2" : "gap-2.5 px-3"} py-2 text-[13px] rounded-lg transition-colors ${
@@ -731,51 +573,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             );
           })}
         </nav>
-=======
-      {/* Live Toast Popup */}
-      {toast && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-sm bg-[#153523] text-white border border-[#E5B84B] rounded-lg shadow-2xl p-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 text-[13px] font-bold text-[#E5B84B]">
-              <Bell className="w-4 h-4 shrink-0" />
-              <span>{toast.title}</span>
-            </div>
-            <button type="button" onClick={() => setToast(null)} className="text-[#C5D5CA] hover:text-white">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <p className="text-[12.5px] text-[#E6ECE7] mt-1.5 leading-snug">{toast.message}</p>
-        </div>
-      )}
->>>>>>> upstream/main
 
-      <div className="flex-1 flex min-w-0">
-        <aside className="hidden lg:block w-[248px] shrink-0 sticky top-16 h-[calc(100vh-4rem)] z-30">
-          {sidebarContent()}
-        </aside>
-
-        {mobileOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden flex">
-            <div className="w-[252px] h-full shadow-2xl relative z-10">{sidebarContent()}</div>
-            <div className="flex-1 bg-black/60" onClick={() => setMobileOpen(false)} />
-            <button
-<<<<<<< HEAD
-              onClick={() => setCollapsed(false)}
-              className="p-2 text-white/70 hover:text-white rounded-md"
-              title="Expand sidebar"
-              aria-label="Expand sidebar"
-=======
-              onClick={() => setMobileOpen(false)}
-              className="fixed top-3 right-3 z-20 p-2 bg-[#0F2418] border border-[#2C553D] text-white rounded"
-              aria-label="Close navigation"
->>>>>>> upstream/main
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        )}
-
-<<<<<<< HEAD
         {/* Session Footer */}
         <div className="border-t border-[#14432D]">
           {!isNarrow && (
@@ -811,6 +609,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex bg-canvas text-ink">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:bg-[#064E32] focus:text-white focus:rounded-md focus:text-xs focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       {/* Desktop persistent collapsible sidebar */}
       <aside className={`hidden lg:block fixed inset-y-0 left-0 z-30 transition-all duration-200 ${collapsed ? "w-[64px]" : "w-[238px]"}`}>
         {sidebarContent(false)}
@@ -865,16 +669,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {uiLang === "kn" ? "ಕನ್ನಡ | EN" : "EN | ಕನ್ನಡ"}
             </button>
             {canViewAlerts && (
-              <button
-                type="button"
-                onClick={() => setSoundMuted((m) => !m)}
-                title={soundMuted ? "Unmute alert sound" : "Mute alert sound"}
-                aria-label={soundMuted ? "Unmute alert sound" : "Mute alert sound"}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] rounded-md border border-white/25 bg-[#0B2E1E] text-white hover:border-[#D4A037]"
-              >
-                {soundMuted ? <VolumeX className="w-3.5 h-3.5 text-[#FCA5A5]" /> : <Volume2 className="w-3.5 h-3.5 text-[#86EFAC]" />}
-                <span className="hidden md:inline">{soundMuted ? "Muted" : "Sound On"}</span>
-              </button>
+              <>
+                <Link
+                  href="/alerts"
+                  title={`Alerts stream: ${wsStatus}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] rounded-md border border-white/25 bg-[#0B2E1E] text-white hover:border-[#D4A037]"
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      wsStatus === "CONNECTED" ? "bg-[#4ADE80]" : wsStatus === "RECONNECTING" ? "bg-[#FBBF24] animate-pulse" : "bg-[#F87171]"
+                    }`}
+                  />
+                  <Bell className="w-3.5 h-3.5 text-[#D4A037]" />
+                  {unreadAlertCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-[#B91C1C] text-white text-[10px] font-bold tabular-nums">
+                      {unreadAlertCount}
+                    </span>
+                  )}
+                </Link>
+                <button
+                  type="button"
+                  onClick={toggleSoundMute}
+                  title={soundMuted ? "Unmute alert sound" : "Mute alert sound"}
+                  aria-label={soundMuted ? "Unmute alert sound" : "Mute alert sound"}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] rounded-md border border-white/25 bg-[#0B2E1E] text-white hover:border-[#D4A037]"
+                >
+                  {soundMuted ? <VolumeX className="w-3.5 h-3.5 text-[#FCA5A5]" /> : <Volume2 className="w-3.5 h-3.5 text-[#86EFAC]" />}
+                  <span className="hidden md:inline">{soundMuted ? "Muted" : "Sound On"}</span>
+                </button>
+              </>
             )}
             <span
               title={user.full_name}
@@ -889,10 +712,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-7 max-w-[1440px] w-full mx-auto">
-=======
-        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-7 py-5 max-w-[1480px] w-full mx-auto">
->>>>>>> upstream/main
+        <main id="main-content" tabIndex={-1} className="flex-1 px-4 sm:px-6 lg:px-8 py-7 max-w-[1440px] w-full mx-auto focus:outline-none">
           {children}
         </main>
 

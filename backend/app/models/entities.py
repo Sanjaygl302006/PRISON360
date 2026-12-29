@@ -265,6 +265,27 @@ class TranscriptSegment(Base):
 
     recording: Mapped[Optional["Recording"]] = relationship("Recording", back_populates="segments")
     live_session: Mapped[Optional["LiveSession"]] = relationship("LiveSession", back_populates="segments")
+    corrections: Mapped[List["TranscriptCorrection"]] = relationship(
+        "TranscriptCorrection", back_populates="segment", cascade="all, delete-orphan"
+    )
+
+
+class TranscriptCorrection(Base):
+    """Append-only manual correction versions preserving original AI transcript text."""
+
+    __tablename__ = "transcript_corrections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    segment_id: Mapped[str] = mapped_column(String(36), ForeignKey("transcript_segments.id"), nullable=False, index=True)
+    version_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    original_text: Mapped[str] = mapped_column(Text, nullable=False)
+    corrected_text: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    editor_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
+    editor_name: Mapped[str] = mapped_column(String(120), default="Officer")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+    segment: Mapped["TranscriptSegment"] = relationship("TranscriptSegment", back_populates="corrections")
 
 
 class DetectionCategory(Base):
@@ -406,6 +427,51 @@ class EvidenceNote(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     recording: Mapped["Recording"] = relationship("Recording", back_populates="evidence_notes")
+
+
+class EvidenceItem(Base):
+    __tablename__ = "evidence_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    evidence_code: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    evidence_type: Mapped[str] = mapped_column(String(40), default="AUDIO")  # AUDIO | DOCUMENT | TRANSCRIPT | IMAGE | LOG
+    source_label: Mapped[str] = mapped_column(String(160), default="Authorised Facility Source")
+    incident_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("incidents.id"), nullable=True, index=True)
+    recording_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("recordings.id"), nullable=True, index=True)
+    prison_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("prisons.id"), nullable=True, index=True)
+    storage_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), default="application/octet-stream")
+    file_size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    sha256_checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    uploaded_by_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
+    legal_hold: Mapped[bool] = mapped_column(Boolean, default=False)
+    retention_days: Mapped[int] = mapped_column(Integer, default=365)
+    status: Mapped[str] = mapped_column(String(30), default="STORED")  # STORED | LEGAL_HOLD | RELEASED | DISPOSED
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+    custody_events: Mapped[List["EvidenceCustodyEvent"]] = relationship(
+        "EvidenceCustodyEvent", back_populates="evidence", cascade="all, delete-orphan"
+    )
+
+
+class EvidenceCustodyEvent(Base):
+    """Append-only chain-of-custody event record for an EvidenceItem."""
+
+    __tablename__ = "evidence_custody_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    evidence_id: Mapped[str] = mapped_column(String(36), ForeignKey("evidence_items.id"), nullable=False, index=True)
+    actor_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id"), nullable=True)
+    actor_name: Mapped[str] = mapped_column(String(120), default="System")
+    action: Mapped[str] = mapped_column(String(60), nullable=False, index=True)
+    purpose: Mapped[str] = mapped_column(Text, default="")
+    source_or_destination: Mapped[str] = mapped_column(String(160), default="")
+    checksum_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+    evidence: Mapped["EvidenceItem"] = relationship("EvidenceItem", back_populates="custody_events")
 
 
 class AuditLog(Base):

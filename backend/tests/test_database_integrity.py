@@ -185,7 +185,7 @@ def test_alembic_upgrade_on_temp_db(tmp_path: Path):
     cfg.set_main_option("script_location", str(backend_dir / "alembic"))
     cfg.set_main_option("sqlalchemy.url", f"sqlite:///{temp_db.as_posix()}")
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "heads")
 
     eng2 = create_engine(f"sqlite:///{temp_db.as_posix()}")
     tables = set(inspect(eng2).get_table_names())

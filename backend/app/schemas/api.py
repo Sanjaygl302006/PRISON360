@@ -198,6 +198,23 @@ class AnalyzeTextRequest(BaseModel):
     end_time_sec: float = 5.0
 
 
+class TranscriptCorrectionCreate(BaseModel):
+    corrected_text: str = Field(min_length=1, max_length=5000)
+    reason: str = Field(min_length=2, max_length=1000)
+
+
+class TranscriptCorrectionOut(ORMBase):
+    id: str
+    segment_id: str
+    version_number: int
+    original_text: str
+    corrected_text: str
+    reason: str
+    editor_id: Optional[str] = None
+    editor_name: str
+    created_at: datetime
+
+
 class TranslateRequest(BaseModel):
     text: str = Field(min_length=1, max_length=10000)
     target_lang: str = Field(default="en", pattern="^(en|kn|hi|ta|te)$")
@@ -266,6 +283,55 @@ class IncidentUpdateRequest(BaseModel):
     status: Optional[str] = None
     assigned_to_id: Optional[str] = None
     officer_remarks: Optional[str] = None
+
+
+# --- Evidence Vault & Chain of Custody ---
+class EvidenceCustodyEventOut(ORMBase):
+    id: str
+    evidence_id: str
+    actor_id: Optional[str] = None
+    actor_name: str
+    action: str
+    purpose: str
+    source_or_destination: str
+    checksum_sha256: Optional[str] = None
+    created_at: datetime
+
+
+class EvidenceCustodyCreate(BaseModel):
+    action: str = Field(min_length=2, max_length=60)
+    purpose: str = Field(min_length=2, max_length=1000)
+    source_or_destination: str = Field(default="", max_length=160)
+    legal_hold: Optional[bool] = None
+
+
+class EvidenceItemOut(ORMBase):
+    id: str
+    evidence_code: str
+    title: str
+    evidence_type: str
+    source_label: str
+    incident_id: Optional[str] = None
+    recording_id: Optional[str] = None
+    prison_id: Optional[str] = None
+    original_filename: str
+    content_type: str
+    file_size_bytes: int
+    sha256_checksum: str
+    uploaded_by_id: Optional[str] = None
+    uploaded_by_name: Optional[str] = None
+    legal_hold: bool
+    retention_days: int
+    status: str
+    created_at: datetime
+
+
+class EvidenceDetailOut(EvidenceItemOut):
+    custody_events: List[EvidenceCustodyEventOut] = Field(default_factory=list)
+
+
+class PasswordResetRequest(BaseModel):
+    new_password: str = Field(min_length=8, max_length=128)
 
 
 # --- Detection Config ---

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell, Search } from "lucide-react";
 import { apiFetch, protectedAudioUrl } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import type { AlertItem } from "@/types";
@@ -12,8 +13,13 @@ const ALERT_STATUSES = ["", "NEW", "ACKNOWLEDGED", "UNDER_REVIEW", "ESCALATED", 
 const PRIORITIES = ["", "CRITICAL", "HIGH", "MEDIUM", "LOW"];
 
 export default function AlertsPage() {
+  const { hasPermission } = useAuth();
+  const canManage = hasPermission("alerts:manage");
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [selected, setSelected] = useState<AlertItem | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -24,33 +30,41 @@ export default function AlertsPage() {
   const [translatedExcerpt, setTranslatedExcerpt] = useState("");
 
   const load = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (statusFilter) params.set("status", statusFilter);
-    if (priorityFilter) params.set("priority", priorityFilter);
-    if (search) params.set("search", search);
-    const list = await apiFetch<AlertItem[]>(`/alerts?${params.toString()}`);
-    const rank: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 };
-    list.sort((a, b) => {
-      const diff = (rank[a.priority] ?? 9) - (rank[b.priority] ?? 9);
-      if (diff !== 0) return diff;
-      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-    });
-    setAlerts(list);
-    const targetId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null;
-    if (targetId) {
-      const found = list.find((a) => a.id === targetId);
-      if (found) {
-        setSelected(found);
-        setRemarks(found.officer_remarks || "");
-        return;
+    setLoading(true);
+    setError("");
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter) params.set("status", statusFilter);
+      if (priorityFilter) params.set("priority", priorityFilter);
+      if (search) params.set("search", search);
+      const list = await apiFetch<AlertItem[]>(`/alerts?${params.toString()}`);
+      const rank: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 };
+      list.sort((a, b) => {
+        const diff = (rank[a.priority] ?? 9) - (rank[b.priority] ?? 9);
+        if (diff !== 0) return diff;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      });
+      setAlerts(list);
+      const targetId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null;
+      if (targetId) {
+        const found = list.find((a) => a.id === targetId);
+        if (found) {
+          setSelected(found);
+          setRemarks(found.officer_remarks || "");
+          return;
+        }
       }
-    }
-    if (selected) {
-      const updated = list.find((a) => a.id === selected.id);
-      if (updated) setSelected(updated);
-    } else if (list.length > 0) {
-      setSelected(list[0]);
-      setRemarks(list[0].officer_remarks || "");
+      if (selected) {
+        const updated = list.find((a) => a.id === selected.id);
+        if (updated) setSelected(updated);
+      } else if (list.length > 0) {
+        setSelected(list[0]);
+        setRemarks(list[0].officer_remarks || "");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load alerts.");
+    } finally {
+      setLoading(false);
     }
   }, [statusFilter, priorityFilter, search, selected]);
 
@@ -69,12 +83,17 @@ export default function AlertsPage() {
       loadRef.current();
     };
     window.addEventListener("prison360:alert", onAlert);
-    return () => window.removeEventListener("prison360:alert", onAlert);
+    window.addEventListener("prison360:alert_updated", onAlert);
+    return () => {
+      window.removeEventListener("prison360:alert", onAlert);
+      window.removeEventListener("prison360:alert_updated", onAlert);
+    };
   }, []);
 
   async function applyAction(newStatus: string) {
     if (!selected) return;
     setSaving(true);
+    setActionError("");
     try {
       const updated = await apiFetch<AlertItem>(`/alerts/${selected.id}`, {
         method: "PATCH",
@@ -82,6 +101,8 @@ export default function AlertsPage() {
       });
       setSelected(updated);
       setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not update alert.");
     } finally {
       setSaving(false);
     }
@@ -154,9 +175,28 @@ export default function AlertsPage() {
         </div>
       </div>
 
+      {/* Summary Count Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {[
+          { label: "Critical", count: alerts.filter((a) => a.priority === "CRITICAL").length, cls: "bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]" },
+          { label: "High", count: alerts.filter((a) => a.priority === "HIGH").length, cls: "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]" },
+          { label: "Medium", count: alerts.filter((a) => a.priority === "MEDIUM").length, cls: "bg-[#EFF6FF] border-[#BFDBFE] text-[#1E40AF]" },
+          { label: "Low", count: alerts.filter((a) => a.priority === "LOW").length, cls: "bg-[#F7F9F7] border-[#E2E8E3] text-[#17231D]" },
+        ].map((card) => (
+          <div key={card.label} className={`border rounded-sm px-4 py-3 ${card.cls}`}>
+            <div className="text-[11px] font-semibold uppercase tracking-wider opacity-80">{card.label}</div>
+            <div className="text-xl font-bold tabular-nums mt-0.5">{card.count}</div>
+          </div>
+        ))}
+      </div>
+
       <div className="grid lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 bg-white border border-canvas-border rounded-sm divide-y divide-canvas-border max-h-[680px] overflow-y-auto">
-          {alerts.length === 0 ? (
+          {loading ? (
+            <div className="p-8 text-center text-sm text-ink-tertiary">Loading alerts…</div>
+          ) : error ? (
+            <div className="p-6 text-center text-sm text-critical-dark">{error}</div>
+          ) : alerts.length === 0 ? (
             <div className="p-8 text-center text-sm text-ink-tertiary">No matching alerts found.</div>
           ) : (
             alerts.map((a) => {
@@ -329,12 +369,48 @@ export default function AlertsPage() {
                 />
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                <button disabled={saving} onClick={() => applyAction("ACKNOWLEDGED")} className="px-3 py-1.5 text-[12.5px] font-medium bg-[#064E32] text-white rounded-sm hover:bg-[#138A50]">Confirm</button>
-                <button disabled={saving} onClick={() => applyAction("FALSE_POSITIVE")} className="px-3 py-1.5 text-[12.5px] font-medium bg-critical-soft border border-critical/30 text-critical-dark rounded-sm">False alarm</button>
-                <button disabled={saving} onClick={() => applyAction("ESCALATED")} className="px-3 py-1.5 text-[12.5px] font-medium bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] rounded-sm">Escalate</button>
-                <button disabled={saving} onClick={() => applyAction("RESOLVED")} className="px-3 py-1.5 text-[12.5px] font-medium bg-success text-white rounded-sm">Resolve</button>
-              </div>
+              {actionError && (
+                <div className="p-2.5 bg-critical-soft border border-critical/35 rounded-sm text-[12.5px] text-critical-dark">
+                  {actionError}
+                </div>
+              )}
+
+              {canManage ? (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    disabled={saving || selected.status === "RESOLVED" || selected.status === "FALSE_POSITIVE"}
+                    onClick={() => applyAction("CONFIRMED")}
+                    className="px-3 py-1.5 text-[12.5px] font-medium bg-[#064E32] text-white rounded-sm hover:bg-[#138A50] disabled:opacity-40"
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    disabled={saving || selected.status === "RESOLVED" || selected.status === "FALSE_POSITIVE"}
+                    onClick={() => applyAction("FALSE_POSITIVE")}
+                    className="px-3 py-1.5 text-[12.5px] font-medium bg-critical-soft border border-critical/30 text-critical-dark rounded-sm disabled:opacity-40"
+                  >
+                    False alarm
+                  </button>
+                  <button
+                    disabled={saving || selected.status === "RESOLVED" || selected.status === "FALSE_POSITIVE" || selected.status === "ESCALATED"}
+                    onClick={() => applyAction("ESCALATED")}
+                    className="px-3 py-1.5 text-[12.5px] font-medium bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] rounded-sm disabled:opacity-40"
+                  >
+                    Escalate
+                  </button>
+                  <button
+                    disabled={saving || selected.status === "RESOLVED" || selected.status === "FALSE_POSITIVE"}
+                    onClick={() => applyAction("RESOLVED")}
+                    className="px-3 py-1.5 text-[12.5px] font-medium bg-success text-white rounded-sm disabled:opacity-40"
+                  >
+                    Resolve
+                  </button>
+                </div>
+              ) : (
+                <div className="text-[12px] text-ink-tertiary">
+                  Read-only role: alert review and escalation actions require officer permissions.
+                </div>
+              )}
 
               <div className="pt-4 border-t border-canvas-border">
                 <div className="text-[11px] uppercase tracking-wider font-semibold text-ink-secondary mb-2.5">

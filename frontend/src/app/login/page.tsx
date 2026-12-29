@@ -93,7 +93,6 @@ export default function LoginPage() {
             Enter your assigned Login ID and password to access your dashboard.
           </p>
 
-<<<<<<< HEAD
               {error && (
                 <div className="mt-5 p-3 bg-critical-soft border border-critical/35 rounded-sm flex items-start gap-2.5 text-[13px] text-critical-dark">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -102,36 +101,6 @@ export default function LoginPage() {
               )}
 
               <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-                {setupRequired && (
-                  <>
-                    <div>
-                      <label htmlFor="login-full-name" className="block text-[12px] font-medium text-ink-secondary mb-1.5">Full Name</label>
-                      <input
-                        id="login-full-name"
-                        name="fullName"
-                        type="text"
-                        required
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-canvas-subtle border border-canvas-border rounded-sm text-sm"
-                        placeholder="Administrator full name"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="login-facility" className="block text-[12px] font-medium text-ink-secondary mb-1.5">Facility / Unit</label>
-                      <input
-                        id="login-facility"
-                        name="facility"
-                        type="text"
-                        value={facility}
-                        onChange={(e) => setFacility(e.target.value)}
-                        className="w-full px-3.5 py-2.5 bg-canvas-subtle border border-canvas-border rounded-sm text-sm"
-                        placeholder="Facility name"
-                      />
-                    </div>
-                  </>
-                )}
-
                 <div>
                   <label htmlFor="login-email" className="block text-[12px] font-medium text-ink-secondary mb-1.5">Official Email</label>
                   <input
@@ -154,12 +123,12 @@ export default function LoginPage() {
                     name="password"
                     type="password"
                     required
-                    minLength={setupRequired ? 8 : 4}
-                    autoComplete={setupRequired ? "new-password" : "current-password"}
+                    minLength={4}
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-canvas-subtle border border-canvas-border rounded-sm text-sm"
-                    placeholder={setupRequired ? "Minimum 8 characters" : "Enter password"}
+                    placeholder="Enter password"
                   />
                 </div>
 
@@ -168,60 +137,10 @@ export default function LoginPage() {
                   disabled={submitting}
                   className="w-full mt-2 py-2.5 px-4 bg-[#3B4A32] hover:bg-[#2D3926] text-white text-sm font-semibold rounded-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
                 >
-                  {submitting ? "Authenticating…" : setupRequired ? "Initialize Administrator" : "Sign In"}
+                  {submitting ? "Authenticating…" : "Sign In"}
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
-            </>
-=======
-          {error && (
-            <div className="mt-4 p-3 rounded bg-[#FDF3F3] border border-[#EAC6C6] text-[12.5px] text-[#8A2424] flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
->>>>>>> upstream/main
-          )}
-
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            <div>
-              <label htmlFor="login-email" className="block text-[12px] font-semibold text-[#24372B] mb-1">
-                Login ID (Email)
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@karnataka.gov.in"
-                className="w-full px-3 py-2.5 bg-[#FAF9F5] border border-[#D4D0C2] rounded text-[13.5px] focus:outline-none focus:border-[#184029]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="login-password" className="block text-[12px] font-semibold text-[#24372B] mb-1">
-                Password
-              </label>
-              <input
-                id="login-password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full px-3 py-2.5 bg-[#FAF9F5] border border-[#D4D0C2] rounded text-[13.5px] focus:outline-none focus:border-[#184029]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-2.5 px-4 bg-[#184029] hover:bg-[#102E1D] disabled:opacity-60 text-white font-semibold text-[13.5px] rounded inline-flex items-center justify-center gap-2 transition-colors"
-            >
-              <span>{submitting ? "Signing in…" : "Sign In"}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
         </div>
       </div>
     </div>

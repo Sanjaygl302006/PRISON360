@@ -471,14 +471,8 @@ export default function LiveMonitoringPage() {
               >
                 <option value="auto">Auto-detect (Recommended)</option>
                 <option value="kn">Kannada (ಕನ್ನಡ)</option>
-<<<<<<< HEAD
                 <option value="ta">Tamil (தமிழ்)</option>
                 <option value="auto">Auto-detect</option>
-=======
-                <option value="hi">Hindi (हिन्दी)</option>
-                <option value="en">English</option>
-                <option value="ta">Tamil (தமிழ்)</option>
->>>>>>> upstream/main
               </select>
             </div>
 
@@ -572,7 +566,6 @@ export default function LiveMonitoringPage() {
           )}
 
           <div className="flex-1 divide-y divide-canvas-border min-h-[280px] max-h-[520px] overflow-y-auto">
-<<<<<<< HEAD
             {(() => {
               const suspectedSegments = segments.filter(
                 ({ seg, det }) => seg.is_flagged || (det.matched_signals && det.matched_signals.length > 0)
@@ -615,30 +608,6 @@ export default function LiveMonitoringPage() {
                           )}
                         </div>
                       ))}
-=======
-            {segments.length === 0 ? (
-              <EmptyState
-                icon={ShieldCheck}
-                title={isRunning ? `Listening — ${chunkSeconds}s context window` : "No live transcript active"}
-                description={`Speak naturally — audio transcribes every ${chunkSeconds}s via ${engineLabel} in native script (no English translation).`}
-              />
-            ) : (
-              segments.map(({ seg, det }) => (
-                <div key={seg.id} className={`p-4 ${seg.is_flagged ? "bg-critical-soft/50 border-l-2 border-l-critical" : ""}`}>
-                  <div className="flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-ink-secondary">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono shrink-0">{formatDuration(seg.start_time_sec)}</span>
-                      <span className="font-medium text-ink shrink-0">
-                        {seg.speaker_label}
-                        {seg.speaker_uncertainty && <span className="ml-1 text-[10px] font-normal text-ink-tertiary">(unverified)</span>}
-                      </span>
-                      <span className="truncate">{seg.language_label}</span>
-                      {seg.text_mode === "ENGLISH_TRANSLATION" && (
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 bg-amberx-soft border border-canvas-border rounded-sm text-[#36462E] shrink-0">
-                          EN Translation
-                        </span>
-                      )}
->>>>>>> upstream/main
                     </div>
                   </div>
 

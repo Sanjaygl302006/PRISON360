@@ -525,7 +525,7 @@ RULE_DEFINITIONS = [
     ("ESCAPE", "ta", "சாவி", 0.55),
     ("ESCAPE", "en", "access", 0.52),
     ("ESCAPE", "kn", "ಪ್ರವೇಶ", 0.55),
-    ("ESCAPE", "ta", "ಅணுகல்", 0.55),
+    ("ESCAPE", "ta", "அணுகல்", 0.55),
     ("ESCAPE", "en", "fingerprint", 0.58),
     ("ESCAPE", "kn", "ಬೆರಳಚ್ಚು", 0.60),
     ("ESCAPE", "ta", "கைரேகை", 0.60),
@@ -541,7 +541,7 @@ RULE_DEFINITIONS = [
     ("PROHIBITED_ACTIVITY", "ta", "செய்தி", 0.50),
     ("PROHIBITED_ACTIVITY", "en", "phone", 0.58),
     ("PROHIBITED_ACTIVITY", "kn", "ದೂರವಾಣಿ", 0.60),
-    ("PROHIBITED_ACTIVITY", "ta", "தொಲೆபேசி", 0.60),
+    ("PROHIBITED_ACTIVITY", "ta", "தொலைபேசி", 0.60),
     ("PROHIBITED_ACTIVITY", "en", "contact", 0.45),
     ("PROHIBITED_ACTIVITY", "kn", "ಸಂಪರ್ಕ", 0.50),
     ("PROHIBITED_ACTIVITY", "ta", "தொடர்பு", 0.50),
@@ -562,7 +562,7 @@ RULE_DEFINITIONS = [
     ("EMERGENCY_DISTRESS", "ta", "உதவி", 0.62),
     ("EMERGENCY_DISTRESS", "en", "emergency", 0.75),
     ("EMERGENCY_DISTRESS", "kn", "ತುರ್ತು ಪರಿಸ್ಥಿತಿ", 0.78),
-    ("EMERGENCY_DISTRESS", "ta", "ಅவசரநிலை", 0.78),
+    ("EMERGENCY_DISTRESS", "ta", "அவசரநிலை", 0.78),
 ]
 
 
@@ -633,36 +633,6 @@ def seed_database(db: Session) -> None:
             )
     db.flush()
 
-<<<<<<< HEAD
-    # 4. Versioned Config & Baseline Multilingual Rules (idempotent upsert)
-    if db.query(DetectionConfigVersion).count() == 0:
-        db.add(
-            DetectionConfigVersion(
-                version_number=1,
-                summary="Initial baseline multilingual rule dictionary (EN / KN / HI / TA / Code-Mixed)",
-            )
-        )
-    existing_rules = {
-        (r.category_code, r.language_code, r.phrase.lower())
-        for r in db.query(DetectionRule).all()
-    }
-    for cat_code, lang_code, phrase, weight in RULE_DEFINITIONS:
-        key = (cat_code, lang_code, phrase.lower())
-        if key not in existing_rules:
-            existing_rules.add(key)
-            db.add(
-                DetectionRule(
-                    category_code=cat_code,
-                    language_code=lang_code,
-                    phrase=phrase,
-                    rule_type="INDICATOR_PHRASE",
-                    weight=weight,
-                    requires_context=True,
-                    is_enabled=True,
-                    version=1,
-                )
-            )
-=======
     # 4. Versioned Config & Baseline Multilingual Rules (idempotent additive sync)
     latest_ver = (
         db.query(DetectionConfigVersion)
@@ -695,12 +665,11 @@ def seed_database(db: Session) -> None:
         added_rules += 1
     if added_rules > 0:
         summary = (
-            "Initial baseline multilingual rule dictionary (EN / KN / HI / Code-Mixed)"
+            "Initial baseline multilingual rule dictionary (EN / KN / HI / TA / Code-Mixed)"
             if not latest_ver
-            else f"Additive multilingual rule expansion (+{added_rules} EN/KN/HI/code-mixed indicator phrases)"
+            else f"Additive multilingual rule expansion (+{added_rules} EN/KN/HI/TA/code-mixed indicator phrases)"
         )
         db.add(DetectionConfigVersion(version_number=next_ver, summary=summary))
->>>>>>> upstream/main
     db.flush()
 
     # 5. Default System Settings

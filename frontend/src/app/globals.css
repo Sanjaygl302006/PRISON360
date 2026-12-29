@@ -5,7 +5,6 @@
 :root {
   --font-inter: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-manrope: "Manrope", "Inter", system-ui, sans-serif;
-<<<<<<< HEAD
   --surface-bg: #f7f9f7;
   --surface-panel: #ffffff;
   --surface-elevated: #f1f5f2;
@@ -16,18 +15,6 @@
   --olive: #138a50;
   --olive-deep: #064e32;
   --sand: #ecfdf3;
-=======
-  --surface-bg: #f6f5ef;
-  --surface-panel: #ffffff;
-  --surface-elevated: #faf6e6;
-  --surface-border: #e2dfd2;
-  --text-primary: #17231b;
-  --text-secondary: #4e5d52;
-  --text-muted: #728075;
-  --olive: #173826;
-  --olive-deep: #10281b;
-  --sand: #faf3d6;
->>>>>>> upstream/main
 }
 
 @layer base {
@@ -113,11 +100,11 @@
   textarea:focus-visible,
   button:focus-visible,
   a:focus-visible {
-    outline: 2px solid rgba(74, 93, 63, 0.45);
-    outline-offset: 1px;
+    outline: 2px solid rgba(19, 138, 80, 0.55);
+    outline-offset: 2px;
   }
 
-  /* Crisp white text on olive green solid buttons */
+  /* Crisp white text on emerald solid buttons */
   .bg-amberx {
     color: #ffffff !important;
   }
@@ -128,10 +115,10 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #ffffff;
+  background: #f7f9f7;
 }
 ::-webkit-scrollbar-thumb {
-  background: #d9d2b6;
+  background: #cbd5e1;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {

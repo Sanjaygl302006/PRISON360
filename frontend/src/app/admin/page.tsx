@@ -42,6 +42,7 @@ export default function AdminPage() {
   const [uFacility, setUFacility] = useState("");
   const [uRole, setURole] = useState("OFFICER");
   const [uPass, setUPass] = useState("");
+  const [userSearch, setUserSearch] = useState("");
 
   // Register audio source form
   const [showSourceForm, setShowSourceForm] = useState(false);
@@ -170,6 +171,21 @@ export default function AdminPage() {
     refreshAll();
   }
 
+  async function resetUserPassword(u: UserSummary) {
+    const nextPass = window.prompt(`Enter new password (8+ characters) for ${u.email}:`);
+    if (!nextPass) return;
+    setFeedback(null);
+    try {
+      await apiFetch(`/admin/users/${u.id}/reset-password`, {
+        method: "POST",
+        body: JSON.stringify({ new_password: nextPass }),
+      });
+      setFeedback({ type: "ok", msg: `Password reset for ${u.email}.` });
+    } catch (err) {
+      setFeedback({ type: "err", msg: err instanceof Error ? err.message : "Could not reset password." });
+    }
+  }
+
   async function deleteRule(id: string) {
     if (!window.confirm("Delete this detection rule?")) return;
     await apiFetch(`/admin/rules/${id}`, { method: "DELETE" });
@@ -224,16 +240,26 @@ export default function AdminPage() {
       {/* USERS TAB */}
       {tab === "users" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[15px] text-ink">Registered Accounts ({users.length})</h2>
-            {isAdmin && (
-              <button
-                onClick={() => setShowUserForm((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-obsidian hover:bg-obsidian-soft text-white text-[13px] font-medium rounded-sm"
-              >
-                <Plus className="w-4 h-4 text-amberx" /> Register Officer
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              <input
+                id="admin-user-search"
+                aria-label="Search officers"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Search users…"
+                className="px-3 py-1.5 bg-white border border-canvas-border rounded-sm text-[12.5px] w-48"
+              />
+              {isAdmin && (
+                <button
+                  onClick={() => setShowUserForm((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-obsidian hover:bg-obsidian-soft text-white text-[13px] font-medium rounded-sm"
+                >
+                  <Plus className="w-4 h-4 text-amberx" /> Register Officer
+                </button>
+              )}
+            </div>
           </div>
 
           {showUserForm && isAdmin && (
@@ -272,7 +298,9 @@ export default function AdminPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-canvas-border">
-                  {users.map((u) => (
+                  {users
+                    .filter((u) => !userSearch.trim() || u.full_name.toLowerCase().includes(userSearch.toLowerCase()) || u.email.toLowerCase().includes(userSearch.toLowerCase()))
+                    .map((u) => (
                     <tr key={u.id} className="hover:bg-canvas/40">
                       <td className="px-5 py-3 font-medium text-ink">{u.full_name}</td>
                       <td className="px-4 py-3 text-ink-secondary">{u.email}</td>
@@ -289,7 +317,14 @@ export default function AdminPage() {
                           {u.is_active ? "ACTIVE" : "DISABLED"}
                         </button>
                       </td>
-                      <td className="px-5 py-3 text-right text-[12px] text-ink-secondary">{formatDateTime(u.last_login_at)}</td>
+                      <td className="px-5 py-3 text-right text-[12px] text-ink-secondary space-x-2">
+                        <span>{formatDateTime(u.last_login_at)}</span>
+                        {isAdmin && (
+                          <button type="button" onClick={() => resetUserPassword(u)} className="text-[11px] text-[#064E32] underline">
+                            Reset PW
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
