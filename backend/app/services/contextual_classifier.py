@@ -149,8 +149,33 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 scores[rule.category_code] = scores.get(rule.category_code, 0.0) + float(rule.weight)
                 matched_by_cat.setdefault(rule.category_code, []).append(rule.phrase)
 
-        # Remove routine if no signals at all
+        # Remove routine if no rule signals matched — check approved ML offensive baseline next
         if not scores:
+            if not hypothetical_marker and not reported_marker and "ABUSE" in categories and language_code in ("kn-en", "kn", "en", "und"):
+                from app.services.ml_offensive_adapter import get_offensive_ml_classifier
+
+                ml_pred = get_offensive_ml_classifier().predict(text)
+                if ml_pred is not None:
+                    ml_label, margin = ml_pred
+                    if ml_label.startswith("Offensive_") and margin >= 0.15:
+                        cat = categories["ABUSE"]
+                        return ClassificationOutput(
+                            category_code="ABUSE",
+                            category_name=cat.name,
+                            priority=cat.default_priority,
+                            context_classification="DIRECT_INDICATOR",
+                            confidence=round(min(0.85, max(0.50, 0.55 + margin * 0.25)), 2),
+                            explanation=(
+                                f"Preliminary offensive-language flag ({ml_label}, margin {margin}) from trained "
+                                "DravidianCodeMix v2 model. Domain note: trained on YouTube comments — human verification required."
+                            ),
+                            matched_signals=[ml_label],
+                            should_alert=True,
+                            should_create_incident=False,
+                            model_name="dcm-kn-en-charword-v2+rules",
+                            config_version=config_version,
+                        )
+
             return ClassificationOutput(
                 category_code="ROUTINE",
                 category_name=categories["ROUTINE"].name if "ROUTINE" in categories else "Routine Communication",
