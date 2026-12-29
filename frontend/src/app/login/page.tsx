@@ -5,6 +5,13 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight, Lock, Shield } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
+function landingPathForRole(roleCode?: string): string {
+  const r = (roleCode || "").toUpperCase();
+  if (r === "CONSTABLE") return "/constable";
+  if (r === "ANNOTATOR") return "/annotations";
+  return "/";
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { user, login } = useAuth();
@@ -15,8 +22,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (user) {
-      const roleCode = user.role?.code?.toUpperCase();
-      router.replace(roleCode === "CONSTABLE" ? "/constable" : "/visits");
+      router.replace(landingPathForRole(user.role?.code));
     }
   }, [user, router]);
 
@@ -26,8 +32,7 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const loggedIn = await login(email.trim(), password);
-      const roleCode = loggedIn.role?.code?.toUpperCase();
-      router.replace(roleCode === "CONSTABLE" ? "/constable" : "/visits");
+      router.replace(landingPathForRole(loggedIn.role?.code));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid login ID or password.");
     } finally {

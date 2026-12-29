@@ -53,6 +53,13 @@ def ensure_additive_columns() -> None:
             ("english_translation", "TEXT"),
             ("evidence_strength", "VARCHAR(40) DEFAULT 'RULE_BASED_SCORE'"),
         ],
+        "prisoners": [
+            ("cell_number", "VARCHAR(40) DEFAULT ''"),
+            ("photo_url", "VARCHAR(500)"),
+            ("age", "INTEGER"),
+            ("gender", "VARCHAR(20)"),
+            ("is_active", "BOOLEAN DEFAULT 1"),
+        ],
     }
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())

@@ -5,31 +5,41 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
+  BarChart3,
   Bell,
   CalendarCheck,
   CheckCheck,
+  ClipboardCheck,
   ClipboardList,
   Database,
-  ChevronRight,
-  ClipboardCheck,
   FileAudio,
   FileText,
   FolderLock,
   LayoutDashboard,
   LogOut,
   Menu,
+  Radio,
+  ScrollText,
+  Settings,
+  ShieldAlert,
+  Sparkles,
   User,
   UserCheck,
+  Users,
   X,
 } from "lucide-react";
 import { apiFetch, WS_BASE } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
+type NavGroup = "Visits & Duty" | "Operations" | "Intelligence" | "Governance";
+
 interface NavItem {
   href: string;
   label: string;
   icon: React.ElementType;
+  group: NavGroup;
   roles?: string[];
+  permission?: string;
 }
 
 interface NotificationItem {
@@ -42,20 +52,28 @@ interface NotificationItem {
   created_at: string;
 }
 
+const GROUP_ORDER: NavGroup[] = ["Operations", "Visits & Duty", "Intelligence", "Governance"];
+
 const NAV_ITEMS: NavItem[] = [
-  { href: "/visits", label: "Visit Dashboard", icon: CalendarCheck, roles: ["SUPER_ADMIN", "ADMIN"] },
-  { href: "/visits/allot", label: "Book Visit (Allotment)", icon: ClipboardList, roles: ["SUPER_ADMIN", "ADMIN"] },
-  { href: "/visits/records", label: "Records & Shifts", icon: Database, roles: ["SUPER_ADMIN", "ADMIN"] },
-  { href: "/", label: "Operations Overview", icon: LayoutDashboard, roles: ["SUPER_ADMIN", "ADMIN"] },
-  { href: "/constable", label: "My Visit Assignments", icon: UserCheck, roles: ["CONSTABLE"] },
-  { href: "/", label: "Overview", icon: LayoutDashboard, group: "Operations" },
+  // Operations
+  { href: "/", label: "Overview", icon: LayoutDashboard, group: "Operations", roles: ["SUPER_ADMIN", "ADMIN", "PRISON_ADMIN", "RECORDS_OFFICER", "MONITORING_OFFICER", "CASE_OFFICER", "SUPERVISOR", "OFFICER", "AUDITOR", "ANNOTATOR"] },
   { href: "/live", label: "Live Monitoring", icon: Radio, group: "Operations", permission: "live:monitor" },
   { href: "/recordings", label: "Recorded Audio", icon: FileAudio, group: "Operations", permission: "recordings:view" },
-  { href: "/intelligence", label: "AI Intelligence", icon: Sparkles, group: "Intelligence" },
+
+  // Visits & Duty Allotment (PR #1)
+  { href: "/visits", label: "Visit Dashboard", icon: CalendarCheck, group: "Visits & Duty", roles: ["SUPER_ADMIN", "ADMIN"] },
+  { href: "/visits/allot", label: "Book Visit (Allotment)", icon: ClipboardList, group: "Visits & Duty", roles: ["SUPER_ADMIN", "ADMIN"] },
+  { href: "/visits/records", label: "Records & Shifts", icon: Database, group: "Visits & Duty", roles: ["SUPER_ADMIN", "ADMIN"] },
+  { href: "/constable", label: "My Visit Assignments", icon: UserCheck, group: "Visits & Duty", roles: ["CONSTABLE"] },
+
+  // Intelligence
+  { href: "/intelligence", label: "AI Intelligence", icon: Sparkles, group: "Intelligence", roles: ["SUPER_ADMIN", "ADMIN", "PRISON_ADMIN", "MONITORING_OFFICER", "CASE_OFFICER", "SUPERVISOR", "OFFICER", "AUDITOR"] },
   { href: "/alerts", label: "AI Alerts", icon: Bell, group: "Intelligence", permission: "alerts:view" },
   { href: "/incidents", label: "Case Management", icon: ShieldAlert, group: "Intelligence", permission: "incidents:view" },
   { href: "/transcripts", label: "Transcript Explorer", icon: FileText, group: "Intelligence", permission: "recordings:view" },
   { href: "/annotations", label: "Annotation Studio", icon: ClipboardCheck, group: "Intelligence", permission: "annotations:view" },
+
+  // Governance
   { href: "/prisoners", label: "Prisoner Management", icon: Users, group: "Governance", permission: "prisoners:view" },
   { href: "/evidence", label: "Evidence Vault", icon: FolderLock, group: "Governance", permission: "evidence:view" },
   { href: "/reports", label: "Reports", icon: BarChart3, group: "Governance", permission: "reports:view" },
@@ -66,7 +84,7 @@ const NAV_ITEMS: NavItem[] = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, token, loading, logout } = useAuth();
+  const { user, token, loading, logout, hasPermission } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -221,9 +239,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const roleCode = (user.role?.code || "").toUpperCase();
-  const visibleItems = NAV_ITEMS.filter(
-    (item) => !item.roles || item.roles.includes(roleCode)
-  );
+  const visibleItems = NAV_ITEMS.filter((item) => {
+    if (item.roles && !item.roles.includes(roleCode)) return false;
+    if (item.permission && !hasPermission(item.permission)) return false;
+    return true;
+  });
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   async function markRead(id: string) {
@@ -246,29 +266,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const sidebarContent = () => (
     <div className="flex flex-col h-full bg-[#0F2418] text-[#E6ECE7] border-r border-[#1F3D2B] select-none">
-      <nav className="flex-1 overflow-y-auto px-2.5 py-4 space-y-1" aria-label="Primary navigation">
-        {visibleItems.map((item) => {
-          const Icon = item.icon;
-          const isActive =
-            item.href === "/"
-              ? pathname === "/"
-              : item.href === "/visits"
-                ? pathname === "/visits"
-                : pathname.startsWith(item.href);
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4" aria-label="Primary navigation">
+        {GROUP_ORDER.map((group) => {
+          const items = visibleItems.filter((i) => i.group === group);
+          if (items.length === 0) return null;
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => setMobileOpen(false)}
-              className={`flex items-center gap-2.5 px-3 py-2.5 text-[13px] rounded transition-colors ${
-                isActive
-                  ? "bg-[#244934] text-white font-semibold border-l-2 border-[#E5B84B]"
-                  : "text-[#D4E0D7] hover:bg-[#173323] hover:text-white border-l-2 border-transparent"
-              }`}
-            >
-              <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#E5B84B]" : "text-[#9FC0AA]"}`} />
-              <span className="truncate">{item.label}</span>
-            </Link>
+            <div key={group} className="space-y-0.5">
+              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#8FA896]">
+                {group}
+              </div>
+              {items.map((item) => {
+                const Icon = item.icon;
+                const isActive =
+                  item.href === "/"
+                    ? pathname === "/"
+                    : item.href === "/visits"
+                      ? pathname === "/visits"
+                      : pathname.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileOpen(false)}
+                    className={`flex items-center gap-2.5 px-3 py-2 text-[13px] rounded transition-colors ${
+                      isActive
+                        ? "bg-[#244934] text-white font-semibold border-l-2 border-[#E5B84B]"
+                        : "text-[#D4E0D7] hover:bg-[#173323] hover:text-white border-l-2 border-transparent"
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#E5B84B]" : "text-[#9FC0AA]"}`} />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
           );
         })}
       </nav>
@@ -317,7 +348,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Menu className="w-5 h-5" />
           </button>
 
-          <Link href={roleCode === "CONSTABLE" ? "/constable" : "/visits"} className="flex items-center gap-2.5 min-w-0">
+          <Link href={roleCode === "CONSTABLE" ? "/constable" : "/"} className="flex items-center gap-2.5 min-w-0">
             <img
               src="/images/karnataka-emblem.png"
               alt="Government of Karnataka"
