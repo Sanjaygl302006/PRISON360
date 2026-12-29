@@ -1,0 +1,113 @@
+{
+  "taxonomy_id": "prison360-contextual-v2",
+  "version": "2.0.0",
+  "supersedes": "prison360-contextual-v1",
+  "description": "Structured multilingual contextual conversation taxonomy for PRISON360. Labels describe conversation content only — never infer intent, guilt, identity, or dangerousness.",
+  "supported_languages_target": [
+    {
+      "code": "kn",
+      "name": "Kannada (ಕನ್ನಡ)",
+      "real_prison_labelled_examples": 0,
+      "verification_status": "NOT_YET_VERIFIED_WITH_LABELLED_DATA"
+    },
+    {
+      "code": "en",
+      "name": "English",
+      "real_prison_labelled_examples": 0,
+      "verification_status": "NOT_YET_VERIFIED_WITH_LABELLED_DATA"
+    },
+    {
+      "code": "kn-en",
+      "name": "Kannada-English Code-Mixed",
+      "real_prison_labelled_examples": 0,
+      "verification_status": "NOT_YET_VERIFIED_WITH_LABELLED_DATA"
+    }
+  ],
+  "classes": [
+    {
+      "code": "ROUTINE_CONVERSATION",
+      "display_name": "Routine conversation",
+      "description": "Ordinary personal, family, administrative, medical, or legal conversation without concerning content cues.",
+      "default_review_priority": "INFO"
+    },
+    {
+      "code": "POTENTIAL_THREAT",
+      "display_name": "Potential threat",
+      "description": "Statements expressing possible harm, violence, or intimidation requiring human contextual review.",
+      "default_review_priority": "CRITICAL"
+    },
+    {
+      "code": "ESCAPE_DISCUSSION",
+      "display_name": "Escape-related discussion",
+      "description": "Content referencing breaching perimeter, bypassing security, locks, blind spots, or flight planning.",
+      "default_review_priority": "CRITICAL"
+    },
+    {
+      "code": "EXTORTION_BLACKMAIL",
+      "display_name": "Extortion/blackmail",
+      "description": "Coercive demands for money, silence, or favours linked to leverage or negative consequences.",
+      "default_review_priority": "HIGH"
+    },
+    {
+      "code": "BRIBERY_CORRUPTION",
+      "display_name": "Bribery/corruption",
+      "description": "References to improper payment offers or demands involving staff, officials, or witnesses.",
+      "default_review_priority": "HIGH"
+    },
+    {
+      "code": "COORDINATED_ACTIVITY",
+      "display_name": "Coordinated activity",
+      "description": "Multi-step planning cues coordinating external contacts with actions inside a facility.",
+      "default_review_priority": "HIGH"
+    },
+    {
+      "code": "CONTRABAND_DISCUSSION",
+      "display_name": "Contraband-related discussion",
+      "description": "References to prohibited items (SIM cards, phones, narcotics, weapons, concealment).",
+      "default_review_priority": "HIGH"
+    },
+    {
+      "code": "HYPOTHETICAL_DISCUSSION",
+      "display_name": "Hypothetical discussion",
+      "description": "Conditional, speculative, joking, sarcastic, or negated statements not describing an actual plan.",
+      "default_review_priority": "LOW"
+    },
+    {
+      "code": "FICTION_NEWS_MEDIA_QUOTATION",
+      "display_name": "Fiction/news/media quotation",
+      "description": "Movies, TV serials, books, news reports, court quotes, or reporting what another person said.",
+      "default_review_priority": "LOW"
+    },
+    {
+      "code": "UNCERTAIN_INSUFFICIENT_CONTEXT",
+      "display_name": "Uncertain/insufficient context",
+      "description": "Ambiguous idioms, truncated speech, low transcription confidence, or missing surrounding context.",
+      "default_review_priority": "MEDIUM"
+    }
+  ],
+  "context_types": [
+    "DIRECT",
+    "REPORTED",
+    "HYPOTHETICAL",
+    "FICTIONAL",
+    "NEWS_MEDIA_QUOTE",
+    "JOKE_SARCASTIC",
+    "AMBIGUOUS",
+    "ORDINARY"
+  ],
+  "source_types": [
+    "PUBLIC_DATASET",
+    "MANUALLY_ANNOTATED_AUTHORISED",
+    "SYNTHETIC_DEVELOPMENT_ONLY",
+    "REAL_WORLD_AUTHORISED_EVAL"
+  ],
+  "consent_statuses": [
+    "AUTHORISED_CONSENTED",
+    "PUBLIC_LICENSE_VERIFIED",
+    "NOT_APPLICABLE_SYNTHETIC",
+    "PENDING",
+    "DENIED",
+    "UNKNOWN"
+  ]
+}
+
