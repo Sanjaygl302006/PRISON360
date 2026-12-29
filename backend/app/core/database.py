@@ -37,6 +37,35 @@ if settings.is_sqlite:
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
 
 
+def ensure_additive_columns() -> None:
+    """Safely add newly introduced nullable/defaulted columns without wiping existing data."""
+    from sqlalchemy import inspect, text
+
+    additions = {
+        "transcript_segments": [
+            ("speaker_uncertainty", "BOOLEAN DEFAULT 1"),
+            ("source_language_code", "VARCHAR(20)"),
+            ("text_mode", "VARCHAR(30) DEFAULT 'ORIGINAL'"),
+            ("translated_text", "TEXT"),
+        ],
+        "detections": [
+            ("surrounding_context", "TEXT DEFAULT ''"),
+            ("english_translation", "TEXT"),
+            ("evidence_strength", "VARCHAR(40) DEFAULT 'RULE_BASED_SCORE'"),
+        ],
+    }
+    inspector = inspect(engine)
+    existing_tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for table, cols in additions.items():
+            if table not in existing_tables:
+                continue
+            existing_cols = {c["name"] for c in inspector.get_columns(table)}
+            for col_name, col_def in cols:
+                if col_name not in existing_cols:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}"))
+
+
 def get_db() -> Generator[Session, None, None]:
     """FastAPI dependency providing a scoped database session."""
     db = SessionLocal()

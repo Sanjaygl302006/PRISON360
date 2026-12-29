@@ -162,37 +162,44 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 wav_path = None
             target_path = wav_path if wav_path else audio_path
 
+            # Whisper-small reliably decodes Kannada/Hindi speech via X->English translation
+            # rather than native-script transcription (which often collapses into repetition
+            # loops like "ನಾರೆ ನಾರೆ..." or drifts into Urdu/Devanagari script).
+            use_translate = language in ("kn", "hi")
+            task_mode = "translate" if use_translate else "transcribe"
+
             kwargs = {
                 "beam_size": 5,
                 "temperature": 0.0,
-                "repetition_penalty": 1.25,
+                "repetition_penalty": 1.15 if use_translate else 1.25,
                 "no_repeat_ngram_size": 3,
-                "vad_filter": True,
-                "vad_parameters": {"min_silence_duration_ms": 400},
+                "vad_filter": False if use_translate else True,
                 "condition_on_previous_text": False,
-                "no_speech_threshold": 0.6,
-                "compression_ratio_threshold": 2.0,
-                "task": "transcribe",
+                "no_speech_threshold": 0.65 if use_translate else 0.6,
+                "compression_ratio_threshold": 2.2 if use_translate else 2.0,
+                "task": task_mode,
             }
+            if not use_translate:
+                kwargs["vad_parameters"] = {"min_silence_duration_ms": 400}
             if language and language not in ("auto", "und"):
                 kwargs["language"] = language
-                # Guide decoder toward the target Unicode script (prevents Urdu/Tamil script drift)
-                if language == "kn":
-                    kwargs["initial_prompt"] = "ಇದು ಕನ್ನಡ ಭಾಷೆಯ ಸಂಭಾಷಣೆ. ನಮಸ್ಕಾರ, ನಾಳೆ ಮನೆಗೆ ಬನ್ನಿ."
-                elif language == "hi":
-                    kwargs["initial_prompt"] = "यह हिंदी भाषा की बातचीत है। नमस्ते, कल आइए।"
+
             segments_iter, info = model.transcribe(str(target_path), **kwargs)
+            max_nsp = 0.65 if use_translate else 0.55
+            min_logprob = -1.35 if use_translate else -1.0
+            max_cr = 2.2 if use_translate else 2.1
+
             segments: List[ASRSegment] = []
             for seg in segments_iter:
                 txt = (seg.text or "").strip()
                 if not txt or len(txt) < 2:
                     continue
-                # Hard anti-hallucination guards against Whisper-tiny silence/noise loops
-                if getattr(seg, "no_speech_prob", 0.0) > 0.55:
+                # Hard anti-hallucination guards against Whisper silence/noise loops
+                if getattr(seg, "no_speech_prob", 0.0) > max_nsp:
                     continue
-                if getattr(seg, "avg_logprob", 0.0) < -1.0:
+                if getattr(seg, "avg_logprob", 0.0) < min_logprob:
                     continue
-                if getattr(seg, "compression_ratio", 0.0) > 2.1:
+                if getattr(seg, "compression_ratio", 0.0) > max_cr:
                     continue
                 words = [w.strip(".,!?;:\"'").lower() for w in txt.split() if w.strip(".,!?;:\"'")]
                 if len(words) >= 4 and len(set(words)) <= max(1, len(words) // 3):
@@ -213,14 +220,24 @@ class FasterWhisperAdapter(BaseASRAdapter):
                         end_time_sec=round(float(seg.end), 2),
                         text=txt,
                         confidence=conf,
-                        detected_language=getattr(info, "language", None),
+                        detected_language=language if use_translate else getattr(info, "language", None),
                         speaker_label="Speaker 1",
                     )
                 )
+            engine_label = (
+                f"faster-whisper ({self.model_size}, {language}->en)"
+                if use_translate
+                else f"faster-whisper ({self.model_size})"
+            )
+            mode_note = (
+                f" Translated from spoken '{language}' to English for reliable script & threat detection."
+                if use_translate
+                else f" Primary detected language: {getattr(info, 'language', 'und')}."
+            )
             return ASRResult(
                 status="COMPLETED",
-                engine=f"faster-whisper ({self.model_size})",
-                note=f"Transcribed {len(segments)} segment(s). Primary detected language: {getattr(info, 'language', 'und')}.",
+                engine=engine_label,
+                note=f"Transcribed {len(segments)} segment(s).{mode_note}",
                 segments=segments,
             )
         except Exception as exc:

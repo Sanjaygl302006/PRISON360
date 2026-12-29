@@ -431,7 +431,7 @@ export default function LiveMonitoringPage() {
                 disabled={isRunning}
                 className="w-full px-2.5 py-2 bg-canvas-subtle border border-canvas-border rounded-sm text-[12.5px]"
               >
-                <option value="en">English (Whisper-base)</option>
+                <option value="en">English (Whisper-small)</option>
                 <option value="hi">Hindi (हिन्दी)</option>
                 <option value="kn">Kannada (ಕನ್ನಡ)</option>
                 <option value="auto">Auto-detect</option>
@@ -526,7 +526,7 @@ export default function LiveMonitoringPage() {
               <EmptyState
                 icon={ShieldCheck}
                 title={isRunning ? `Listening — ${chunkSeconds}s context window` : "No live transcript active"}
-                description={`Speak naturally — audio transcribes every ${chunkSeconds}s locally via Whisper-base so full multi-sentence context is preserved.`}
+                description={`Speak naturally — audio transcribes every ${chunkSeconds}s locally via Whisper-small so full multi-sentence context is preserved.`}
               />
             ) : (
               segments.map(({ seg, det }) => (

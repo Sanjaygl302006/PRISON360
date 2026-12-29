@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.prisoners_router import prisoners_router
 from app.api.router import api_router, ws_router
 from app.core.config import get_settings
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine, ensure_additive_columns
 from app.core.logging import configure_logging, get_logger
 from app.db_seed import seed_database
 
@@ -21,6 +21,7 @@ logger = get_logger("prison360.main")
 async def lifespan(_app: FastAPI):
     logger.info("startup_begin", app=settings.app_name, env=settings.app_env, sqlite=settings.is_sqlite)
     Base.metadata.create_all(bind=engine)
+    ensure_additive_columns()
     db = SessionLocal()
     try:
         seed_database(db)
