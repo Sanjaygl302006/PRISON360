@@ -1,4 +1,4 @@
-"""End-to-end analysis pipeline: segments -> language ID -> context classification -> alerts -> incidents."""
+"""End-to-end analysis pipeline: segments -> language preservation -> context classification -> alerts -> incidents."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models.entities import Alert, Detection, Incident, LiveSession, Recording, TranscriptSegment
 from app.services.contextual_classifier import ClassificationOutput, get_contextual_classifier
-from app.services.language_id import identify_segment_language
+from app.services.language_id import LANGUAGE_LABELS, identify_segment_language
 
 
 def _short_code(prefix: str) -> str:
@@ -23,19 +23,40 @@ def analyze_and_persist_segment(
     start_time_sec: float,
     end_time_sec: float,
     speaker_label: str = "Speaker Unknown",
+    speaker_uncertainty: bool = True,
     asr_confidence: Optional[float] = None,
     recording: Optional[Recording] = None,
     live_session: Optional[LiveSession] = None,
     segment_index: int = 0,
     neighbor_context: str = "",
+    source_language_code: Optional[str] = None,
+    text_mode: str = "ORIGINAL",
+    translated_text: Optional[str] = None,
     is_demo_data: bool = False,
 ) -> tuple[TranscriptSegment, Detection, Optional[Alert], Optional[Incident]]:
-    """Persist a transcript segment, run language ID + contextual AI, and auto-create alert/incident when warranted."""
-    lang = identify_segment_language(text)
+    """Persist a transcript segment with preserved source language, run contextual AI, and deduplicate alerts."""
+    clean_text = (text or "").strip()
+    norm_source = (source_language_code or "").split("-")[0].lower() or None
+
+    # PHASE 1 FIX: Never overwrite spoken source language by running text-LID on translated English output!
+    if text_mode == "ENGLISH_TRANSLATION" and norm_source and norm_source not in ("auto", "und"):
+        lang_code = norm_source
+        lang_label = LANGUAGE_LABELS.get(lang_code, f"{lang_code} (source)")
+        resolved_translated = translated_text or clean_text
+    else:
+        lang = identify_segment_language(clean_text)
+        if lang.code == "und" and norm_source and norm_source not in ("auto", "und"):
+            lang_code = norm_source
+            lang_label = LANGUAGE_LABELS.get(lang_code, norm_source)
+        else:
+            lang_code = lang.code
+            lang_label = lang.label
+        resolved_translated = translated_text
+
     classifier = get_contextual_classifier()
     result: ClassificationOutput = classifier.classify_segment(
-        text=text,
-        language_code=lang.code,
+        text=clean_text,
+        language_code=lang_code,
         db=db,
         neighbor_context=neighbor_context,
     )
@@ -47,9 +68,13 @@ def analyze_and_persist_segment(
         start_time_sec=round(float(start_time_sec), 2),
         end_time_sec=round(float(end_time_sec), 2),
         speaker_label=speaker_label,
-        language_code=lang.code,
-        language_label=lang.label,
-        text=text.strip(),
+        speaker_uncertainty=speaker_uncertainty,
+        language_code=lang_code,
+        language_label=lang_label,
+        source_language_code=norm_source or lang_code,
+        text_mode=text_mode,
+        text=clean_text,
+        translated_text=resolved_translated,
         asr_confidence=asr_confidence,
         is_flagged=result.should_alert or result.context_classification == "REPORTED_SPEECH",
     )
@@ -64,11 +89,14 @@ def analyze_and_persist_segment(
         category_name=result.category_name,
         priority=result.priority,
         context_classification=result.context_classification,
-        transcript_excerpt=text.strip()[:500],
+        transcript_excerpt=clean_text[:500],
+        surrounding_context=(neighbor_context or "").strip()[:500],
+        english_translation=resolved_translated[:500] if resolved_translated else None,
         start_time_sec=segment.start_time_sec,
         end_time_sec=segment.end_time_sec,
-        language_code=lang.code,
+        language_code=lang_code,
         confidence=result.confidence,
+        evidence_strength=result.evidence_strength,
         explanation=result.explanation,
         matched_signals=result.matched_signals,
         model_name=result.model_name,
@@ -84,31 +112,49 @@ def analyze_and_persist_segment(
     now_iso = datetime.now(timezone.utc).isoformat()
 
     if result.should_alert:
-        source_label = recording.reference_code if recording else (live_session.session_code if live_session else "STREAM")
-        alert = Alert(
-            alert_code=_short_code("ALT"),
-            detection_id=detection.id,
-            recording_id=recording.id if recording else None,
-            live_session_id=live_session.id if live_session else None,
-            category_code=result.category_code,
-            category_name=result.category_name,
-            priority=result.priority,
-            status="NEW",
-            summary=f"{result.category_name} indicator in {source_label}",
-            excerpt=text.strip()[:300],
-            timestamp_sec=segment.start_time_sec,
-            history=[
-                {
-                    "timestamp": now_iso,
-                    "actor": "PRISON360 Detection Engine",
-                    "action": "ALERT_CREATED",
-                    "note": f"Preliminary {result.priority} alert generated ({result.model_name} v{result.config_version}). Requires human verification.",
-                }
-            ],
-            is_demo_data=is_demo_data,
+        # Duplicate-alert guard across reprocessing for identical recording/session + window + category
+        dup_query = db.query(Alert).filter(
+            Alert.category_code == result.category_code,
+            Alert.timestamp_sec == segment.start_time_sec,
+            Alert.excerpt == clean_text[:300],
         )
-        db.add(alert)
-        db.flush()
+        if recording:
+            dup_query = dup_query.filter(Alert.recording_id == recording.id)
+        elif live_session:
+            dup_query = dup_query.filter(Alert.live_session_id == live_session.id)
+        existing_alert = dup_query.first()
+
+        if existing_alert is None:
+            source_label = recording.reference_code if recording else (live_session.session_code if live_session else "STREAM")
+            mode_tag = " [EN translation]" if text_mode == "ENGLISH_TRANSLATION" else ""
+            alert = Alert(
+                alert_code=_short_code("ALT"),
+                detection_id=detection.id,
+                recording_id=recording.id if recording else None,
+                live_session_id=live_session.id if live_session else None,
+                category_code=result.category_code,
+                category_name=result.category_name,
+                priority=result.priority,
+                status="NEW",
+                summary=f"{result.category_name} indicator in {source_label}{mode_tag}",
+                excerpt=clean_text[:300],
+                timestamp_sec=segment.start_time_sec,
+                history=[
+                    {
+                        "timestamp": now_iso,
+                        "actor": "PRISON360 Detection Engine",
+                        "action": "ALERT_CREATED",
+                        "note": (
+                            f"Preliminary {result.priority} alert generated ({result.model_name} v{result.config_version}, "
+                            f"source language: {lang_code}, mode: {text_mode}, method: {result.evidence_strength}). "
+                            "Requires human verification."
+                        ),
+                    }
+                ],
+                is_demo_data=is_demo_data,
+            )
+            db.add(alert)
+            db.flush()
 
     if result.should_create_incident and alert is not None:
         source_label = recording.reference_code if recording else (live_session.session_code if live_session else "STREAM")
@@ -123,17 +169,19 @@ def analyze_and_persist_segment(
             priority=result.priority,
             status="PENDING_REVIEW",
             title=f"Pending Review: {result.category_name} ({source_label})",
-            transcript_excerpt=text.strip()[:500],
+            transcript_excerpt=clean_text[:500],
             start_time_sec=segment.start_time_sec,
             end_time_sec=segment.end_time_sec,
             detection_metadata={
                 "model_name": result.model_name,
                 "config_version": result.config_version,
-                "confidence": result.confidence,
+                "indicator_strength_score": result.confidence,
+                "evidence_strength": result.evidence_strength,
                 "context_classification": result.context_classification,
-                "language_code": lang.code,
+                "source_language_code": lang_code,
+                "text_mode": text_mode,
                 "matched_signals": result.matched_signals,
-                "disclaimer": "Auto-generated preliminary review record. Not a confirmed criminal case.",
+                "disclaimer": "Auto-generated preliminary review record. Not a calibrated probability or confirmed criminal case.",
             },
             review_history=[
                 {
@@ -151,9 +199,8 @@ def analyze_and_persist_segment(
 
     if recording:
         langs: List[str] = list(recording.detected_languages or [])
-        if lang.code != "und" and lang.code not in langs:
-            langs.append(lang.code)
+        if lang_code != "und" and lang_code not in langs:
+            langs.append(lang_code)
             recording.detected_languages = langs
 
     return segment, detection, alert, incident
-

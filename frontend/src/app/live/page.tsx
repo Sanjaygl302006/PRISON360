@@ -138,7 +138,7 @@ export default function LiveMonitoringPage() {
       streamRef.current = null;
     }
     if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current.close().catch(() => { });
       audioCtxRef.current = null;
     }
     setAudioLevel(0);
@@ -311,7 +311,7 @@ export default function LiveMonitoringPage() {
     setState("STOPPED");
 
     if (activeSession) {
-      await apiFetch(`/live/sessions/${activeSession.id}/stop`, { method: "POST" }).catch(() => {});
+      await apiFetch(`/live/sessions/${activeSession.id}/stop`, { method: "POST" }).catch(() => { });
       if (finalBlob && finalBlob.size >= 100) {
         setSavingRecording(true);
         setStatusMessage("Saving full audio recording and transcript…");
@@ -461,11 +461,10 @@ export default function LiveMonitoringPage() {
                     key={s.id}
                     disabled={isRunning}
                     onClick={() => setSelectedSourceId(s.id)}
-                    className={`w-full text-left p-2.5 rounded-sm border transition-colors ${
-                      selectedSourceId === s.id
+                    className={`w-full text-left p-2.5 rounded-sm border transition-colors ${selectedSourceId === s.id
                         ? "border-[#4A5D3F] bg-[#FAF6E6]"
                         : "border-canvas-border hover:border-[#4A5D3F]/50"
-                    }`}
+                      }`}
                   >
                     <div className="text-[12.5px] font-medium text-ink truncate">{s.name}</div>
                     <div className="text-[11px] font-mono text-ink-secondary mt-0.5 truncate">{s.code}</div>
@@ -534,8 +533,16 @@ export default function LiveMonitoringPage() {
                   <div className="flex items-center justify-between gap-2 flex-wrap text-[11.5px] text-ink-secondary">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="font-mono shrink-0">{formatDuration(seg.start_time_sec)}</span>
-                      <span className="font-medium text-ink shrink-0">{seg.speaker_label}</span>
+                      <span className="font-medium text-ink shrink-0">
+                        {seg.speaker_label}
+                        {seg.speaker_uncertainty && <span className="ml-1 text-[10px] font-normal text-ink-tertiary">(unverified)</span>}
+                      </span>
                       <span className="truncate">{seg.language_label}</span>
+                      {seg.text_mode === "ENGLISH_TRANSLATION" && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 bg-amberx-soft border border-canvas-border rounded-sm text-[#36462E] shrink-0">
+                          EN Translation
+                        </span>
+                      )}
                     </div>
                     <ContextBadge context={det.context_classification} />
                   </div>

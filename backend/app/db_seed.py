@@ -118,13 +118,18 @@ CATEGORY_DEFINITIONS = [
     ("EMERGENCY_DISTRESS", "Emergency & Distress Communication", "Calls indicating medical emergency, self-harm risk, or urgent help needed.", "HIGH", True, 4),
     ("INTIMIDATION", "Intimidation & Coercion", "Extortion, pressure, witness tampering, or coercive demands.", "HIGH", True, 5),
     ("PROHIBITED_ACTIVITY", "Possible Prohibited-Activity Discussion", "Potential contraband smuggling, unauthorised devices, or prohibited coordination.", "HIGH", True, 6),
-    ("ABUSE", "Abusive or Offensive Language", "Sustained severe abusive, hostile, or harassing language.", "MEDIUM", False, 7),
-    ("ROUTINE", "Routine Communication", "Ordinary personal, family, administrative, or legal conversation.", "INFO", False, 8),
+    ("EXTORTION_BLACKMAIL", "Extortion & Blackmail", "Coercive demands for money, property, or silence backed by threats or leverage.", "HIGH", True, 7),
+    ("BRIBERY", "Bribery & Corruption-Related Discussion", "Offers or demands for improper payment to officials, guards, or witnesses.", "HIGH", True, 8),
+    ("COORDINATED_ACTIVITY", "Coordinated Suspicious Activity", "Multi-step planning cues linking external contacts with internal facility action.", "HIGH", True, 9),
+    ("ABUSE", "Abusive or Offensive Language", "Sustained severe abusive, hostile, or harassing language.", "MEDIUM", False, 10),
+    ("ROUTINE", "Routine Communication", "Ordinary personal, family, administrative, or legal conversation.", "INFO", False, 11),
 ]
 
 RULE_DEFINITIONS = [
     ("THREAT", "en", "i will kill", 0.85),
     ("THREAT", "en", "will hurt you", 0.72),
+    ("THREAT", "en", "will hurt him", 0.72),
+    ("THREAT", "en", "hurt him", 0.68),
     ("THREAT", "en", "finish him", 0.70),
     ("THREAT", "en", "break his legs", 0.78),
     ("THREAT", "en", "you will regret", 0.58),
@@ -184,6 +189,27 @@ RULE_DEFINITIONS = [
     ("ABUSE", "en", "useless bastard", 0.68),
     ("ABUSE", "en", "you fool", 0.55),
     ("ABUSE", "kn", "ಮೂರ್ಖ", 0.58),
+    # Extortion & Blackmail (avoids ordinary family money discussions)
+    ("EXTORTION_BLACKMAIL", "en", "blackmail", 0.80),
+    ("EXTORTION_BLACKMAIL", "en", "extort", 0.80),
+    ("EXTORTION_BLACKMAIL", "en", "protection money", 0.84),
+    ("EXTORTION_BLACKMAIL", "en", "leak the video", 0.76),
+    ("EXTORTION_BLACKMAIL", "kn", "ಬ್ಲ್ಯಾಕ್‌ಮೇಲ್", 0.80),
+    ("EXTORTION_BLACKMAIL", "hi", "ब्लैकमेल", 0.80),
+    ("EXTORTION_BLACKMAIL", "hi", "वसूली", 0.78),
+    # Bribery & Corruption (requires explicit improper-payment cue)
+    ("BRIBERY", "en", "bribe", 0.82),
+    ("BRIBERY", "en", "pay off the guard", 0.86),
+    ("BRIBERY", "en", "pay the officer", 0.76),
+    ("BRIBERY", "en", "under the table", 0.72),
+    ("BRIBERY", "kn", "ಲಂಚ", 0.82),
+    ("BRIBERY", "hi", "रिश्वत", 0.82),
+    ("BRIBERY", "hi", "घूस", 0.80),
+    # Coordinated Suspicious Activity
+    ("COORDINATED_ACTIVITY", "en", "wait outside the gate", 0.76),
+    ("COORDINATED_ACTIVITY", "en", "bring the car", 0.74),
+    ("COORDINATED_ACTIVITY", "en", "signal me when", 0.70),
+    ("COORDINATED_ACTIVITY", "en", "change of shift", 0.68),
     # Broad single/short spoken indicators (contextual guard still suppresses hypothetical/reported speech)
     ("THREAT", "en", "kill", 0.55),
     ("THREAT", "en", "murder", 0.72),

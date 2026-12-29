@@ -26,6 +26,9 @@ class ASRSegment:
     confidence: Optional[float] = None
     detected_language: Optional[str] = None
     speaker_label: str = "Speaker Unknown"
+    speaker_uncertainty: bool = True
+    text_mode: str = "ORIGINAL"  # ORIGINAL | ENGLISH_TRANSLATION | UNCERTAIN
+    translated_text: Optional[str] = None
 
 
 @dataclass
@@ -153,14 +156,47 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 engine="faster_whisper (unavailable)",
                 note=self._init_error or "faster-whisper package is not installed.",
             )
+        if not audio_path.exists():
+            return ASRResult(
+                status="FAILED",
+                engine=f"faster-whisper ({self.model_size})",
+                note="Audio file does not exist on disk.",
+            )
+        if audio_path.stat().st_size < 100:
+            return ASRResult(
+                status="FAILED",
+                engine=f"faster-whisper ({self.model_size})",
+                note="Audio file is empty or too small to contain speech.",
+            )
         wav_path: Optional[Path] = None
         try:
             model = self._load_model()
             try:
                 wav_path = self._prepare_16k_mono_wav(audio_path)
-            except Exception:
-                wav_path = None
-            target_path = wav_path if wav_path else audio_path
+            except Exception as exc:
+                return ASRResult(
+                    status="FAILED",
+                    engine=f"faster-whisper ({self.model_size})",
+                    note=f"Audio decoding failed (corrupted or unsupported format): {str(exc)[:180]}",
+                )
+            if wav_path is None:
+                return ASRResult(
+                    status="FAILED",
+                    engine=f"faster-whisper ({self.model_size})",
+                    note="No decodable audio stream found in file (empty or unsupported container).",
+                )
+            # Check decoded duration safely before running inference
+            import wave
+            with wave.open(str(wav_path), "rb") as _wf:
+                decoded_dur = _wf.getnframes() / float(_wf.getframerate() or 16000)
+            if decoded_dur < 0.2:
+                return ASRResult(
+                    status="COMPLETED",
+                    engine=f"faster-whisper ({self.model_size})",
+                    note=f"Audio duration ({decoded_dur:.2f}s) is too short to transcribe speech.",
+                    segments=[],
+                )
+            target_path = wav_path
 
             # Whisper-small reliably decodes Kannada/Hindi speech via X->English translation
             # rather than native-script transcription (which often collapses into repetition
@@ -214,16 +250,25 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 if getattr(seg, "avg_logprob", None) is not None:
                     import math
                     conf = round(max(0.05, min(0.99, math.exp(seg.avg_logprob))), 2)
+                src_lang = language if use_translate else getattr(info, "language", language or "und")
                 segments.append(
                     ASRSegment(
                         start_time_sec=round(float(seg.start), 2),
                         end_time_sec=round(float(seg.end), 2),
                         text=txt,
                         confidence=conf,
-                        detected_language=language if use_translate else getattr(info, "language", None),
+                        detected_language=src_lang,
                         speaker_label="Speaker 1",
+                        speaker_uncertainty=True,
+                        text_mode="ENGLISH_TRANSLATION" if use_translate else "ORIGINAL",
+                        translated_text=txt if use_translate else None,
                     )
                 )
+            # Assign lightweight anonymous speaker-turn heuristic (always speaker_uncertainty=True)
+            if segments and wav_path is not None:
+                from app.services.diarization_adapter import get_diarization_adapter
+                get_diarization_adapter().assign_turns(wav_path, segments)
+
             engine_label = (
                 f"faster-whisper ({self.model_size}, {language}->en)"
                 if use_translate
@@ -234,10 +279,11 @@ class FasterWhisperAdapter(BaseASRAdapter):
                 if use_translate
                 else f" Primary detected language: {getattr(info, 'language', 'und')}."
             )
+            long_note = " Warning: long recording (>30 min) processed synchronously." if decoded_dur > 1800 else ""
             return ASRResult(
                 status="COMPLETED",
                 engine=engine_label,
-                note=f"Transcribed {len(segments)} segment(s).{mode_note}",
+                note=f"Transcribed {len(segments)} segment(s).{mode_note}{long_note}",
                 segments=segments,
             )
         except Exception as exc:

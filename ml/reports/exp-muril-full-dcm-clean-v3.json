@@ -1,0 +1,298 @@
+{
+  "experiment_id": "exp-muril-full-dcm-clean-v3",
+  "domain_disclaimer": "DravidianCodeMix 2020 (CC-BY-4.0) YouTube offensive-language proxy ONLY. NOT prison threat detection.",
+  "model": "google/muril-base-cased",
+  "method": "full_finetune_all_params_fp16_gradckpt",
+  "hardware": {
+    "gpu": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+    "torch": "2.6.0+cu124",
+    "cuda": "12.4",
+    "peak_allocated_vram_mb": 4568.9,
+    "peak_reserved_vram_mb": 4778.0
+  },
+  "training": {
+    "epochs": 5,
+    "train_rows": 5356,
+    "val_rows": 898,
+    "test_rows": 897,
+    "train_seconds": 576.49,
+    "final_train_loss": 1.3431,
+    "inference_ms_per_sample": 1.618
+  },
+  "val_metrics": {
+    "sample_count": 898,
+    "labels": [
+      "Not_offensive",
+      "Offensive_Targeted_Insult_Group",
+      "Offensive_Targeted_Insult_Individual",
+      "Offensive_Targeted_Insult_Other",
+      "Offensive_Untargetede",
+      "not-Kannada"
+    ],
+    "accuracy": 0.7016,
+    "macro_precision": 0.315,
+    "macro_recall": 0.4141,
+    "macro_f1": 0.3447,
+    "weighted_f1": 0.6731,
+    "per_class": {
+      "Not_offensive": {
+        "precision": 0.8703703703703703,
+        "recall": 0.7372549019607844,
+        "f1-score": 0.7983014861995754,
+        "support": 510.0
+      },
+      "Offensive_Targeted_Insult_Group": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 52.0
+      },
+      "Offensive_Targeted_Insult_Individual": {
+        "precision": 0.35555555555555557,
+        "recall": 0.8205128205128205,
+        "f1-score": 0.49612403100775193,
+        "support": 78.0
+      },
+      "Offensive_Targeted_Insult_Other": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 18.0
+      },
+      "Offensive_Untargetede": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 35.0
+      },
+      "not-Kannada": {
+        "precision": 0.6643356643356644,
+        "recall": 0.926829268292683,
+        "f1-score": 0.7739307535641547,
+        "support": 205.0
+      },
+      "accuracy": 0.7015590200445434,
+      "macro avg": {
+        "precision": 0.3150435983769317,
+        "recall": 0.414099498461048,
+        "f1-score": 0.34472604512858035,
+        "support": 898.0
+      },
+      "weighted avg": {
+        "precision": 0.6768497031303267,
+        "recall": 0.7015590200445434,
+        "f1-score": 0.6731483706693094,
+        "support": 898.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        376,
+        0,
+        57,
+        0,
+        0,
+        77
+      ],
+      [
+        15,
+        0,
+        32,
+        0,
+        0,
+        5
+      ],
+      [
+        10,
+        0,
+        64,
+        0,
+        0,
+        4
+      ],
+      [
+        8,
+        0,
+        8,
+        0,
+        0,
+        2
+      ],
+      [
+        8,
+        0,
+        19,
+        0,
+        0,
+        8
+      ],
+      [
+        15,
+        0,
+        0,
+        0,
+        0,
+        190
+      ]
+    ]
+  },
+  "test_metrics": {
+    "sample_count": 897,
+    "labels": [
+      "Not_offensive",
+      "Offensive_Targeted_Insult_Group",
+      "Offensive_Targeted_Insult_Individual",
+      "Offensive_Targeted_Insult_Other",
+      "Offensive_Untargetede",
+      "not-Kannada"
+    ],
+    "accuracy": 0.6812,
+    "macro_precision": 0.3054,
+    "macro_recall": 0.3943,
+    "macro_f1": 0.3336,
+    "weighted_f1": 0.6539,
+    "per_class": {
+      "Not_offensive": {
+        "precision": 0.8153846153846154,
+        "recall": 0.7217898832684825,
+        "f1-score": 0.7657378740970072,
+        "support": 514.0
+      },
+      "Offensive_Targeted_Insult_Group": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 52.0
+      },
+      "Offensive_Targeted_Insult_Individual": {
+        "precision": 0.32222222222222224,
+        "recall": 0.7341772151898734,
+        "f1-score": 0.44787644787644787,
+        "support": 79.0
+      },
+      "Offensive_Targeted_Insult_Other": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 18.0
+      },
+      "Offensive_Untargetede": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 34.0
+      },
+      "not-Kannada": {
+        "precision": 0.6946564885496184,
+        "recall": 0.91,
+        "f1-score": 0.7878787878787878,
+        "support": 200.0
+      },
+      "accuracy": 0.6811594202898551,
+      "macro avg": {
+        "precision": 0.30537722102607595,
+        "recall": 0.39432784974305934,
+        "f1-score": 0.3335821849753738,
+        "support": 897.0
+      },
+      "weighted avg": {
+        "precision": 0.6504955914974042,
+        "recall": 0.6811594202898551,
+        "f1-score": 0.6538988453108792,
+        "support": 897.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        371,
+        0,
+        70,
+        0,
+        0,
+        73
+      ],
+      [
+        21,
+        0,
+        30,
+        0,
+        0,
+        1
+      ],
+      [
+        20,
+        0,
+        58,
+        0,
+        0,
+        1
+      ],
+      [
+        10,
+        0,
+        5,
+        0,
+        0,
+        3
+      ],
+      [
+        16,
+        0,
+        16,
+        0,
+        0,
+        2
+      ],
+      [
+        17,
+        0,
+        1,
+        0,
+        0,
+        182
+      ]
+    ]
+  },
+  "binary_kannada_only": {
+    "sample_count": 697,
+    "accuracy": 0.7934,
+    "macro_f1": 0.7313,
+    "tp": 109,
+    "tn": 444,
+    "fp": 70,
+    "fn": 74,
+    "false_positive_rate": 0.1362,
+    "false_negative_rate": 0.4044
+  },
+  "script_wise": {
+    "kn_script+latin_mixed": {
+      "sample_count": 124,
+      "accuracy": 0.7742,
+      "macro_f1": 0.2702,
+      "weighted_f1": 0.7263
+    },
+    "kn_script_only": {
+      "sample_count": 145,
+      "accuracy": 0.8207,
+      "macro_f1": 0.2041,
+      "weighted_f1": 0.7774
+    },
+    "latin_only": {
+      "sample_count": 626,
+      "accuracy": 0.631,
+      "macro_f1": 0.3036,
+      "weighted_f1": 0.6047
+    },
+    "other": {
+      "sample_count": 2,
+      "note": "Too few samples for stable metric"
+    }
+  },
+  "uncertainty_abstention": {
+    "val_selected_threshold": 0.35,
+    "coverage": 0.8618,
+    "abstained_count": 124,
+    "kept_accuracy": 0.7451,
+    "kept_macro_f1": 0.3649
+  }
+}

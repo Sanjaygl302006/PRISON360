@@ -124,3 +124,4 @@ def get_diarization_adapter() -> BaseDiarizationAdapter:
     if _diarizer_singleton is None:
         _diarizer_singleton = EnergySpectralTurnHeuristic()
     return _diarizer_singleton
+

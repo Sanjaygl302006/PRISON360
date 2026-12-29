@@ -15,8 +15,10 @@ interface SearchRow {
   start_time_sec: number;
   end_time_sec: number;
   speaker_label: string;
+  speaker_uncertainty?: boolean;
   language_code: string;
   language_label: string;
+  text_mode?: string;
   text: string;
   is_flagged: boolean;
   detection_category: string;
@@ -98,13 +100,18 @@ export default function TranscriptsPage() {
                     {formatDuration(r.start_time_sec)}–{formatDuration(r.end_time_sec)}
                   </span>
                   <span className="text-[11.5px] px-1.5 py-0.5 bg-canvas-subtle rounded-sm text-ink-secondary">{r.language_label}</span>
+                  {r.text_mode === "ENGLISH_TRANSLATION" && (
+                    <span className="text-[10.5px] px-1.5 py-0.5 bg-amberx-soft border border-canvas-border rounded-sm text-[#36462E] font-medium">
+                      English Translation
+                    </span>
+                  )}
                   {r.recording_ref && <span className="font-mono text-[11.5px] text-ink-secondary">{r.recording_ref}</span>}
                 </div>
                 <div className="flex items-center gap-2">
                   <ContextBadge context={r.context_classification} />
                   {r.detection_category !== "ROUTINE" && <PriorityBadge priority={r.detection_priority} />}
                   {r.recording_id && (
-                    <Link href={`/recordings?id=${r.recording_id}`} className="text-[12px] text-amberx-dark hover:underline">
+                    <Link href={`/recordings?id=${r.recording_id}&t=${r.start_time_sec}`} className="text-[12px] text-[#36462E] font-medium hover:underline">
                       Open Audio
                     </Link>
                   )}

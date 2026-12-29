@@ -178,10 +178,11 @@ def test_upload_search_reprocess_delete_and_rbac(client: TestClient):
     assert found.status_code == 200
     assert any(r["id"] == rec["id"] for r in found.json())
 
-    # Reprocess ASR returns honest TRANSCRIPTION_PENDING when ASR disabled
+    # Reprocess ASR preserves existing manual transcript and reports honest ASR disabled note
     reproc = client.post(f"/api/v1/recordings/{rec['id']}/reprocess", headers=headers)
     assert reproc.status_code == 200
-    assert reproc.json()["processing_status"] == "TRANSCRIPTION_PENDING"
+    assert reproc.json()["segment_count"] == 2
+    assert "Preserved 2 existing transcript segment" in reproc.json()["processing_note"]
 
     # Delete recording cleans up cleanly
     deleted = client.delete(f"/api/v1/recordings/{rec['id']}", headers=headers)

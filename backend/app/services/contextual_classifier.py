@@ -29,8 +29,10 @@ REPORTED_SPEECH_MARKERS = [
     "he told me", "she told me", "they told me", "he said", "she said", "they said",
     "someone threatened", "heard him say", "heard them say", "lawyer said", "police said",
     "told the officer", "in my statement", "complaint that", "reported that",
-    "ಅವರು ಹೇಳಿದರು", "ಅವನು ಹೇಳಿದ", "ಹೇಳಿದ್ದಾನೆ",
-    "उसने कहा", "उन्होंने बताया", "किसी ने कहा", "बोल रहा था",
+    "news report", "in the news", "newspaper", "article said", "on tv", "headline",
+    "according to police", "court hearing", "read in the paper",
+    "ಅವರು ಹೇಳಿದರು", "ಅವನು ಹೇಳಿದ", "ಹೇಳಿದ್ದಾನೆ", "ಸುದ್ದಿಯಲ್ಲಿ",
+    "उसने कहा", "उन्होंने बताया", "किसी ने कहा", "बोल रहा था", "समाचार में", "खबर में",
     "avanu helida", "avaru helidru", "usne kaha", "unhone bataya",
 ]
 
@@ -70,6 +72,7 @@ class ClassificationOutput:
     should_create_incident: bool = False
     model_name: str = "contextual-rules-v1"
     config_version: int = 1
+    evidence_strength: str = "RULE_BASED_SCORE"  # RULE_BASED_SCORE | AUXILIARY_ML_SCORE | SUPPRESSED_BY_CONTEXT | NO_INDICATOR
 
 
 class BaseContextualClassifier(ABC):
@@ -174,6 +177,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                             should_create_incident=False,
                             model_name="dcm-kn-en-charword-v2+rules",
                             config_version=config_version,
+                            evidence_strength="AUXILIARY_ML_SCORE",
                         )
 
             return ClassificationOutput(
@@ -181,13 +185,14 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 category_name=categories["ROUTINE"].name if "ROUTINE" in categories else "Routine Communication",
                 priority="INFO",
                 context_classification="ROUTINE_CONTEXT",
-                confidence=0.88,
+                confidence=None,
                 explanation="No configured threat, abuse, distress, or prohibited-activity indicators detected in segment.",
                 matched_signals=[],
                 should_alert=False,
                 should_create_incident=False,
                 model_name=self.MODEL_NAME,
                 config_version=config_version,
+                evidence_strength="NO_INDICATOR",
             )
 
         # Pick strongest category
@@ -203,6 +208,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             priority = "LOW"
             should_alert = False
             should_incident = False
+            ev_strength = "SUPPRESSED_BY_CONTEXT"
             explanation = (
                 f"Candidate indicator(s) for '{cat.name}' detected ({', '.join(matched[:3])}), "
                 f"but contextual cue '{hypothetical_marker}' suggests hypothetical, negated, or fictional speech. "
@@ -214,10 +220,11 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             priority = "LOW" if cat.default_priority in ("LOW", "MEDIUM") else "MEDIUM"
             should_alert = best_code == "EMERGENCY_DISTRESS"
             should_incident = False
+            ev_strength = "SUPPRESSED_BY_CONTEXT"
             explanation = (
-                f"Phrase(s) associated with '{cat.name}' ({', '.join(matched[:3])}) appear in reported speech "
-                f"(context cue: '{reported_marker}'). Lowered priority — verify whether the speaker is reporting "
-                "a third-party threat rather than issuing one."
+                f"Phrase(s) associated with '{cat.name}' ({', '.join(matched[:3])}) appear in reported speech or news context "
+                f"(context cue: '{reported_marker}'). Lowered priority — verify whether the speaker is quoting/reporting "
+                "rather than issuing a direct statement."
             )
         else:
             context_cls = "DIRECT_INDICATOR"
@@ -230,10 +237,12 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 and cat.auto_incident_enabled
                 and PRIORITY_RANK.get(priority, 0) >= PRIORITY_RANK["MEDIUM"]
             )
+            ev_strength = "RULE_BASED_SCORE"
             action_note = f" Actionability cue detected ('{direct_marker}')." if direct_marker else ""
             explanation = (
-                f"Preliminary indicator for '{cat.name}' based on signal(s): {', '.join(matched[:4])}."
-                f"{action_note} No mitigating hypothetical or reported-speech markers found in segment. "
+                f"Preliminary rule-based indicator for '{cat.name}' based on signal(s): {', '.join(matched[:4])}."
+                f"{action_note} Score is a rule-based indicator strength (not a calibrated probability). "
+                "No mitigating hypothetical or reported-speech markers found in surrounding context. "
                 "Requires human officer verification."
             )
 
@@ -249,6 +258,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             should_create_incident=should_incident,
             model_name=self.MODEL_NAME,
             config_version=config_version,
+            evidence_strength=ev_strength,
         )
 
 

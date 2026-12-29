@@ -85,7 +85,18 @@ export default function RecordingsPage() {
       if (list.length > 0 && !selected) {
         const params = new URLSearchParams(window.location.search);
         const paramId = params.get("id");
-        loadDetail(paramId && list.some((r) => r.id === paramId) ? paramId : list[0].id);
+        const paramT = parseFloat(params.get("t") || "");
+        const targetId = paramId && list.some((r) => r.id === paramId) ? paramId : list[0].id;
+        loadDetail(targetId).then(() => {
+          if (!Number.isNaN(paramT) && paramT > 0) {
+            setTimeout(() => {
+              if (audioRef.current) {
+                audioRef.current.currentTime = paramT;
+                setCurrentTime(paramT);
+              }
+            }, 350);
+          }
+        });
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -201,7 +212,7 @@ export default function RecordingsPage() {
     stopAtRef.current = autoStopAt ?? null;
     if (audioRef.current && selected?.has_audio_file) {
       audioRef.current.currentTime = sec;
-      audioRef.current.play().catch(() => {});
+      audioRef.current.play().catch(() => { });
       setPlaying(true);
     }
     setCurrentTime(sec);
@@ -340,11 +351,10 @@ export default function RecordingsPage() {
             <button
               type="button"
               onClick={() => setShowFilters((v) => !v)}
-              className={`p-2 border rounded-sm transition-colors ${
-                showFilters || statusFilter || flaggedOnly
+              className={`p-2 border rounded-sm transition-colors ${showFilters || statusFilter || flaggedOnly
                   ? "bg-obsidian text-white border-obsidian"
                   : "bg-white text-ink-secondary border-canvas-border hover:text-ink"
-              }`}
+                }`}
               title="Filters"
             >
               <SlidersHorizontal className="w-4 h-4" />
@@ -379,9 +389,8 @@ export default function RecordingsPage() {
                   <button
                     key={rec.id}
                     onClick={() => loadDetail(rec.id)}
-                    className={`w-full text-left px-4 py-3.5 transition-colors ${
-                      active ? "bg-[#FAF6E6] border-l-2 border-l-[#4A5D3F]" : "hover:bg-[#FAF6E6]/40"
-                    }`}
+                    className={`w-full text-left px-4 py-3.5 transition-colors ${active ? "bg-[#FAF6E6] border-l-2 border-l-[#4A5D3F]" : "hover:bg-[#FAF6E6]/40"
+                      }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className={`text-[13px] font-medium line-clamp-1 ${active ? "text-[#36462E] font-semibold" : "text-ink"}`}>
@@ -511,7 +520,7 @@ export default function RecordingsPage() {
                           audioRef.current.pause();
                           setPlaying(false);
                         } else {
-                          audioRef.current.play().catch(() => {});
+                          audioRef.current.play().catch(() => { });
                           setPlaying(true);
                         }
                       }}
@@ -531,9 +540,8 @@ export default function RecordingsPage() {
                             type="button"
                             onClick={() => seekTo(pct)}
                             style={{ height: `${Math.max(16, Math.min(100, peak * 100))}%` }}
-                            className={`flex-1 rounded-[1px] transition-colors ${
-                              flagged ? "bg-critical" : active ? "bg-[#4A5D3F]" : "bg-[#D9D2B6]"
-                            }`}
+                            className={`flex-1 rounded-[1px] transition-colors ${flagged ? "bg-critical" : active ? "bg-[#4A5D3F]" : "bg-[#D9D2B6]"
+                              }`}
                             title={formatDuration(pct)}
                           />
                         );
@@ -605,13 +613,12 @@ export default function RecordingsPage() {
                       return (
                         <div
                           key={seg.id}
-                          className={`px-6 py-4 transition-colors ${
-                            isPlayingNow
+                          className={`px-6 py-4 transition-colors ${isPlayingNow
                               ? "bg-amberx-soft/60 border-l-2 border-l-amberx"
                               : seg.is_flagged
-                              ? "bg-critical-soft/30 border-l-2 border-l-critical"
-                              : ""
-                          }`}
+                                ? "bg-critical-soft/30 border-l-2 border-l-critical"
+                                : ""
+                            }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2.5 text-[12px] text-ink-secondary">
@@ -621,8 +628,18 @@ export default function RecordingsPage() {
                               >
                                 {formatDuration(seg.start_time_sec)}
                               </button>
-                              <span className="font-medium text-ink">{seg.speaker_label}</span>
+                              <span className="font-medium text-ink" title={seg.speaker_uncertainty ? "Anonymous acoustic heuristic label — unverified, not proof of identity." : undefined}>
+                                {seg.speaker_label}
+                                {seg.speaker_uncertainty && (
+                                  <span className="ml-1 text-[10px] font-normal text-ink-tertiary">(unverified)</span>
+                                )}
+                              </span>
                               <span className="text-[11px] text-ink-tertiary">{seg.language_label}</span>
+                              {seg.text_mode === "ENGLISH_TRANSLATION" && (
+                                <span className="text-[10px] font-medium px-1.5 py-0.5 bg-amberx-soft border border-canvas-border rounded-sm text-[#36462E]">
+                                  EN Translation
+                                </span>
+                              )}
                             </div>
                             {det && det.category_code !== "ROUTINE" && (
                               <div className="flex items-center gap-1.5">
@@ -633,7 +650,14 @@ export default function RecordingsPage() {
                           </div>
                           <p className="mt-1.5 text-[14px] leading-relaxed text-ink">{seg.text}</p>
                           {det && det.category_code !== "ROUTINE" && (
-                            <p className="mt-1 text-[12px] text-ink-secondary">{det.explanation}</p>
+                            <div className="mt-1.5 space-y-1 text-[12px] text-ink-secondary">
+                              <p>{det.explanation}</p>
+                              {det.surrounding_context && (
+                                <p className="text-[11px] text-ink-tertiary italic">
+                                  Context window: “{det.surrounding_context.slice(0, 180)}”
+                                </p>
+                              )}
+                            </div>
                           )}
                         </div>
                       );
