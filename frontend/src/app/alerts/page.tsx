@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, Search } from "lucide-react";
-import { apiFetch, getStoredToken, WS_BASE } from "@/lib/api";
+import { apiFetch, getStoredToken, protectedAudioUrl, WS_BASE } from "@/lib/api";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { PriorityBadge, StatusBadge } from "@/components/Badges";
 import type { AlertItem } from "@/types";
@@ -178,10 +178,40 @@ export default function AlertsPage() {
                 <div className="text-[11px] uppercase tracking-wider font-semibold text-ink-secondary mb-1.5">
                   Flagged Transcript Excerpt
                 </div>
-                <blockquote className="p-3.5 bg-canvas border-l-2 border-critical text-[13.5px] leading-relaxed text-ink">
+                <blockquote className="p-3.5 bg-canvas-subtle border-l-2 border-critical text-[13.5px] leading-relaxed text-ink">
                   “{selected.excerpt}”
                 </blockquote>
               </div>
+
+              {/* Direct Evidence Audio & Chain-of-Custody Links */}
+              {selected.recording_id && (
+                <div className="p-4 bg-[#FAF6E6] border border-[#E2DCC5] rounded-sm space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#36462E]">
+                      Attached Audio Evidence
+                    </span>
+                    <div className="flex items-center gap-2 text-[11.5px] font-medium">
+                      <Link href={`/recordings?id=${selected.recording_id}`} className="text-[#4A5D3F] hover:underline">
+                        Full Recording →
+                      </Link>
+                      <span className="text-canvas-border">|</span>
+                      <Link href="/evidence" className="text-[#4A5D3F] hover:underline">
+                        Evidence Vault →
+                      </Link>
+                      <span className="text-canvas-border">|</span>
+                      <Link href="/incidents" className="text-[#4A5D3F] hover:underline">
+                        Case Record →
+                      </Link>
+                    </div>
+                  </div>
+                  <audio
+                    controls
+                    preload="metadata"
+                    src={protectedAudioUrl(selected.recording_id)}
+                    className="w-full h-9"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-[11px] uppercase tracking-wider font-semibold text-ink-secondary mb-1.5">

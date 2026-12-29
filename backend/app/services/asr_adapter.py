@@ -180,7 +180,23 @@ class FasterWhisperAdapter(BaseASRAdapter):
             segments: List[ASRSegment] = []
             for seg in segments_iter:
                 txt = (seg.text or "").strip()
-                if not txt:
+                if not txt or len(txt) < 2:
+                    continue
+                # Hard anti-hallucination guards against Whisper-tiny silence/noise loops
+                if getattr(seg, "no_speech_prob", 0.0) > 0.55:
+                    continue
+                if getattr(seg, "avg_logprob", 0.0) < -1.0:
+                    continue
+                if getattr(seg, "compression_ratio", 0.0) > 2.1:
+                    continue
+                words = [w.strip(".,!?;:\"'").lower() for w in txt.split() if w.strip(".,!?;:\"'")]
+                if len(words) >= 4 and len(set(words)) <= max(1, len(words) // 3):
+                    continue
+                # Reject repeated phrase loops like "Ok, Ok, Ok, Ok"
+                if any(
+                    len(words) >= i + 3 and words[i] == words[i + 1] == words[i + 2]
+                    for i in range(max(0, len(words) - 2))
+                ):
                     continue
                 conf = None
                 if getattr(seg, "avg_logprob", None) is not None:

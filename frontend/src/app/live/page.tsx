@@ -22,7 +22,7 @@ import type { AlertItem, AudioSource, Detection, LiveSession, RecordingDetail, T
 
 type StreamState = "DISCONNECTED" | "CONNECTING" | "RECEIVING" | "PROCESSING" | "STOPPED" | "INTERRUPTED";
 
-const CHUNK_INTERVAL_MS = 4000;
+const CHUNK_INTERVAL_MS = 8000;
 
 export default function LiveMonitoringPage() {
   const [sources, setSources] = useState<AudioSource[]>([]);
@@ -272,7 +272,7 @@ export default function LiveMonitoringPage() {
       }, 1000);
 
       setState("RECEIVING");
-      setStatusMessage("Listening live — transcribing every 4 seconds locally via Whisper…");
+      setStatusMessage("Listening live — transcribing every 8 seconds so sentences stay complete…");
       recordNextChunk(mediaStream, liveSession.id);
     } catch (err) {
       isRunningRef.current = false;
@@ -502,7 +502,7 @@ export default function LiveMonitoringPage() {
             {segments.length === 0 ? (
               <EmptyState
                 icon={ShieldCheck}
-                title={isRunning ? "Listening — speak clearly for 4 seconds" : "No live transcript active"}
+                title={isRunning ? "Listening — speak normally (8s sentence window)" : "No live transcript active"}
                 description="Audio chunks are sent directly to your local backend Whisper engine (no cloud browser speech API required — works in Brave)."
               />
             ) : (
