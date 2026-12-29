@@ -1,0 +1,9 @@
+# PRISON360 ML Environment Configuration
+# Override paths with PRISON360_ML_DATA_ROOT and PRISON360_ML_MODEL_ROOT env vars.
+python_target: "3.10"
+require_cuda_for_gpu_training: true
+target_gpu_vram_gb: 6.0
+standard_sample_rate_hz: 16000
+standard_channels: 1
+default_seed: 42
+

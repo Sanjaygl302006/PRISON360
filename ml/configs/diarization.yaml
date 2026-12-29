@@ -1,0 +1,7 @@
+# Speaker Diarization Configuration (Anonymous Acoustic Labels Only)
+task: speaker_diarization
+adapter: pyannote_or_lightweight
+anonymous_labels_only: true
+never_map_to_real_identity: true
+evaluate_metric: DER
+

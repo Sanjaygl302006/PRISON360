@@ -1,0 +1,1701 @@
+"""PRISON360 unified REST and WebSocket API routers."""
+
+from __future__ import annotations
+
+import csv
+import io
+import threading
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import List, Optional
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
+from fastapi.responses import FileResponse, StreamingResponse
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.database import SessionLocal, get_db
+from app.core.security import (
+    create_access_token,
+    decode_access_token,
+    get_current_user,
+    hash_password,
+    require_permissions,
+    verify_password,
+)
+from app.core.storage import ALLOWED_AUDIO_EXTENSIONS, get_storage_backend
+from app.models.entities import (
+    Alert,
+    AudioSource,
+    AuditLog,
+    Detection,
+    DetectionCategory,
+    DetectionConfigVersion,
+    DetectionRule,
+    EvidenceNote,
+    Incident,
+    LiveSession,
+    Recording,
+    Role,
+    SystemSetting,
+    TranscriptSegment,
+    User,
+)
+from app.schemas.api import (
+    AlertOut,
+    AlertUpdateRequest,
+    AnalyzeTextRequest,
+    AudioSourceCreate,
+    AudioSourceOut,
+    AuditLogOut,
+    DetectionCategoryOut,
+    DetectionCategoryUpdate,
+    DetectionOut,
+    DetectionRuleCreate,
+    DetectionRuleOut,
+    DetectionRuleUpdate,
+    EvidenceNoteCreate,
+    EvidenceNoteOut,
+    IncidentOut,
+    IncidentUpdateRequest,
+    LiveSessionCreate,
+    LiveSessionOut,
+    LoginRequest,
+    RecordingDetailOut,
+    RecordingOut,
+    RoleSummary,
+    SystemSettingOut,
+    SystemSettingUpdate,
+    TokenResponse,
+    TranscriptSegmentOut,
+    UserCreateRequest,
+    UserSummary,
+    UserUpdateRequest,
+)
+from app.services.asr_adapter import get_asr_adapter
+from app.services.audio_utils import inspect_audio_metadata
+from app.services.audit import record_audit_event
+from app.services.contextual_classifier import get_contextual_classifier
+from app.services.language_id import identify_segment_language
+from app.services.live_hub import alert_hub
+from app.services.pipeline import analyze_and_persist_segment
+
+api_router = APIRouter()
+ws_router = APIRouter()
+_setup_lock = threading.Lock()
+
+
+def _serialize_recording(rec: Recording, db: Session) -> RecordingOut:
+    seg_count = db.query(func.count(TranscriptSegment.id)).filter(TranscriptSegment.recording_id == rec.id).scalar() or 0
+    det_count = (
+        db.query(func.count(Detection.id))
+        .filter(Detection.recording_id == rec.id, Detection.category_code != "ROUTINE")
+        .scalar()
+        or 0
+    )
+    return RecordingOut(
+        id=rec.id,
+        reference_code=rec.reference_code,
+        title=rec.title,
+        original_filename=rec.original_filename,
+        content_type=rec.content_type,
+        file_size_bytes=rec.file_size_bytes,
+        duration_seconds=rec.duration_seconds,
+        sample_rate=rec.sample_rate,
+        channels=rec.channels,
+        integrity_hash_sha256=rec.integrity_hash_sha256,
+        facility_zone=rec.facility_zone,
+        source_id=rec.source_id,
+        participant_label=rec.participant_label,
+        consent_status=rec.consent_status,
+        processing_status=rec.processing_status,
+        processing_note=rec.processing_note,
+        asr_engine_used=rec.asr_engine_used,
+        detected_languages=list(rec.detected_languages or []),
+        waveform_peaks=list(rec.waveform_peaks or []),
+        is_demo_data=rec.is_demo_data,
+        retention_days=rec.retention_days,
+        recorded_at=rec.recorded_at,
+        created_at=rec.created_at,
+        analyzed_at=rec.analyzed_at,
+        has_audio_file=bool(rec.storage_key and get_storage_backend().exists(rec.storage_key)),
+        detection_count=det_count,
+        segment_count=seg_count,
+    )
+
+
+def _user_name_map(db: Session) -> dict[str, str]:
+    return {u.id: u.full_name for u in db.query(User).all()}
+
+
+def _serialize_alert(alert: Alert, names: dict[str, str]) -> AlertOut:
+    return AlertOut(
+        id=alert.id,
+        alert_code=alert.alert_code,
+        detection_id=alert.detection_id,
+        recording_id=alert.recording_id,
+        live_session_id=alert.live_session_id,
+        category_code=alert.category_code,
+        category_name=alert.category_name,
+        priority=alert.priority,
+        status=alert.status,
+        summary=alert.summary,
+        excerpt=alert.excerpt,
+        timestamp_sec=alert.timestamp_sec,
+        assigned_to_id=alert.assigned_to_id,
+        assigned_to_name=names.get(alert.assigned_to_id) if alert.assigned_to_id else None,
+        officer_remarks=alert.officer_remarks,
+        history=list(alert.history or []),
+        acknowledged_at=alert.acknowledged_at,
+        resolved_at=alert.resolved_at,
+        is_demo_data=alert.is_demo_data,
+        created_at=alert.created_at,
+    )
+
+
+def _serialize_incident(inc: Incident, names: dict[str, str]) -> IncidentOut:
+    return IncidentOut(
+        id=inc.id,
+        reference_code=inc.reference_code,
+        alert_id=inc.alert_id,
+        detection_id=inc.detection_id,
+        recording_id=inc.recording_id,
+        live_session_id=inc.live_session_id,
+        category_code=inc.category_code,
+        category_name=inc.category_name,
+        priority=inc.priority,
+        status=inc.status,
+        title=inc.title,
+        transcript_excerpt=inc.transcript_excerpt,
+        start_time_sec=inc.start_time_sec,
+        end_time_sec=inc.end_time_sec,
+        detection_metadata=dict(inc.detection_metadata or {}),
+        assigned_to_id=inc.assigned_to_id,
+        assigned_to_name=names.get(inc.assigned_to_id) if inc.assigned_to_id else None,
+        officer_remarks=inc.officer_remarks,
+        review_history=list(inc.review_history or []),
+        is_auto_generated=inc.is_auto_generated,
+        is_demo_data=inc.is_demo_data,
+        created_at=inc.created_at,
+        updated_at=inc.updated_at,
+    )
+
+
+def _bump_config_version(db: Session, summary: str, actor: User) -> int:
+    latest = db.query(DetectionConfigVersion).order_by(DetectionConfigVersion.version_number.desc()).first()
+    next_ver = (latest.version_number + 1) if latest else 1
+    db.add(DetectionConfigVersion(version_number=next_ver, summary=summary, created_by_id=actor.id))
+    db.flush()
+    return next_ver
+
+
+# ==============================================================================
+# HEALTH & AI ENGINE STATUS
+# ==============================================================================
+@api_router.get("/health", tags=["Health"])
+def health_check(db: Session = Depends(get_db)):
+    settings = get_settings()
+    asr = get_asr_adapter().status_info()
+    db_ok = True
+    try:
+        db.execute(func.now())
+    except Exception:
+        db_ok = False
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "database_backend": "sqlite" if settings.is_sqlite else "postgresql",
+        "asr_engine": asr,
+        "classifier": {"provider": settings.classifier_provider, "model_name": "contextual-rules-v1"},
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@api_router.get("/intelligence/status", tags=["AI Intelligence"])
+def intelligence_status(current_user: User = Depends(get_current_user)):
+    settings = get_settings()
+    return {
+        "asr": get_asr_adapter().status_info(),
+        "classifier": {
+            "provider": settings.classifier_provider,
+            "model_name": "contextual-rules-v1",
+            "capabilities": [
+                "Contextual negation & hypothetical suppression",
+                "Reported-speech de-escalation",
+                "Multilingual segment-level language ID (KN / EN / HI / mixed)",
+                "Versioned administrator-managed indicator rules",
+            ],
+            "note": "Local-first deterministic contextual engine. No external LLM API required. All outputs are preliminary indicators requiring human verification.",
+        },
+        "ethics_guardrails": {
+            "voice_id_as_proof_of_identity": False,
+            "emotion_or_guilt_inference": False,
+            "mandatory_human_verification": True,
+        },
+    }
+
+
+# ==============================================================================
+# AUTHENTICATION & ONE-TIME INITIAL SETUP
+# ==============================================================================
+@api_router.get("/auth/setup-status", tags=["Auth"])
+def setup_status(db: Session = Depends(get_db)):
+    """Check whether initial administrator setup is required (zero users exist)."""
+    return {"setup_required": (db.query(func.count(User.id)).scalar() or 0) == 0}
+
+
+@api_router.post("/auth/setup", response_model=TokenResponse, status_code=201, tags=["Auth"])
+def initial_admin_setup(payload: UserCreateRequest, request: Request, db: Session = Depends(get_db)):
+    """One-time creation of the initial system administrator account.
+
+    Guarded by a process lock and database transaction; disabled permanently once any user exists.
+    """
+    with _setup_lock:
+        if (db.query(func.count(User.id)).scalar() or 0) > 0:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Initial setup is already complete. Please sign in.",
+            )
+        admin_role = db.query(Role).filter(Role.code == "ADMIN").first()
+        if not admin_role:
+            raise HTTPException(status_code=500, detail="System roles are not initialized.")
+
+        user = User(
+            email=payload.email.lower().strip(),
+            full_name=payload.full_name.strip(),
+            badge_number=payload.badge_number,
+            facility=payload.facility.strip() or "Unassigned",
+            password_hash=hash_password(payload.password),
+            role_id=admin_role.id,
+            is_active=True,
+            last_login_at=datetime.now(timezone.utc),
+        )
+        db.add(user)
+        db.flush()
+        record_audit_event(
+            db,
+            action="INITIAL_ADMIN_CREATED",
+            resource_type="USER",
+            resource_id=user.id,
+            actor=user,
+            details={"email": user.email},
+            ip_address=request.client.host if request.client else None,
+        )
+        db.commit()
+        db.refresh(user)
+
+    settings = get_settings()
+    token = create_access_token(subject=user.id, role=user.role.code)
+    return TokenResponse(
+        access_token=token,
+        expires_in_minutes=settings.access_token_expire_minutes,
+        user=UserSummary.model_validate(user),
+    )
+
+
+@api_router.post("/auth/login", response_model=TokenResponse, tags=["Auth"])
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == payload.email.lower().strip()).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        record_audit_event(
+            db,
+            action="LOGIN_FAILED",
+            resource_type="AUTH",
+            details={"email": payload.email},
+            ip_address=request.client.host if request.client else None,
+        )
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is deactivated.")
+
+    user.last_login_at = datetime.now(timezone.utc)
+    record_audit_event(
+        db,
+        action="LOGIN_SUCCESS",
+        resource_type="AUTH",
+        resource_id=user.id,
+        actor=user,
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    db.refresh(user)
+
+    settings = get_settings()
+    token = create_access_token(subject=user.id, role=user.role.code)
+    return TokenResponse(
+        access_token=token,
+        expires_in_minutes=settings.access_token_expire_minutes,
+        user=UserSummary.model_validate(user),
+    )
+
+
+@api_router.get("/auth/me", response_model=UserSummary, tags=["Auth"])
+def get_me(current_user: User = Depends(get_current_user)):
+    return UserSummary.model_validate(current_user)
+
+
+# ==============================================================================
+# DASHBOARD OVERVIEW
+# ==============================================================================
+@api_router.get("/dashboard/overview", tags=["Dashboard"])
+def dashboard_overview(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    total_recordings = db.query(func.count(Recording.id)).scalar() or 0
+    active_live = (
+        db.query(func.count(LiveSession.id))
+        .filter(LiveSession.status.in_(["CONNECTING", "RECEIVING", "PROCESSING"]))
+        .scalar()
+        or 0
+    )
+    pending_reviews = (
+        db.query(func.count(Alert.id))
+        .filter(Alert.status.in_(["NEW", "ACKNOWLEDGED", "UNDER_REVIEW", "ESCALATED"]))
+        .scalar()
+        or 0
+    )
+    flagged_segments = (
+        db.query(func.count(TranscriptSegment.id))
+        .filter(TranscriptSegment.is_flagged == True)  # noqa: E712
+        .scalar()
+        or 0
+    )
+    open_incidents = (
+        db.query(func.count(Incident.id))
+        .filter(Incident.status.in_(["PENDING_REVIEW", "UNDER_INVESTIGATION", "ESCALATED"]))
+        .scalar()
+        or 0
+    )
+
+    cat_rows = (
+        db.query(Detection.category_name, func.count(Detection.id))
+        .filter(Detection.category_code != "ROUTINE")
+        .group_by(Detection.category_name)
+        .all()
+    )
+    category_distribution = [{"category": name, "count": cnt} for name, cnt in cat_rows]
+
+    names = _user_name_map(db)
+    recent_alerts = [
+        _serialize_alert(a, names).model_dump(mode="json")
+        for a in db.query(Alert).order_by(Alert.created_at.desc()).limit(6).all()
+    ]
+    recent_incidents = [
+        _serialize_incident(i, names).model_dump(mode="json")
+        for i in db.query(Incident).order_by(Incident.created_at.desc()).limit(6).all()
+    ]
+    recent_recordings = [
+        _serialize_recording(r, db).model_dump(mode="json")
+        for r in db.query(Recording).order_by(Recording.created_at.desc()).limit(6).all()
+    ]
+    sources = [
+        AudioSourceOut.model_validate(s).model_dump(mode="json")
+        for s in db.query(AudioSource).order_by(AudioSource.code.asc()).all()
+    ]
+    recent_audit = [
+        AuditLogOut.model_validate(l).model_dump(mode="json")
+        for l in db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(8).all()
+    ]
+
+    return {
+        "metrics": {
+            "total_recordings": total_recordings,
+            "active_live_sessions": active_live,
+            "pending_officer_reviews": pending_reviews,
+            "flagged_segments": flagged_segments,
+            "open_incidents": open_incidents,
+        },
+        "category_distribution": category_distribution,
+        "recent_alerts": recent_alerts,
+        "recent_incidents": recent_incidents,
+        "recent_recordings": recent_recordings,
+        "audio_sources": sources,
+        "recent_audit_logs": recent_audit,
+    }
+
+
+# ==============================================================================
+# RECORDED AUDIO ANALYSIS
+# ==============================================================================
+@api_router.get("/recordings", response_model=List[RecordingOut], tags=["Recordings"])
+def list_recordings(
+    search: Optional[str] = None,
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    flagged_only: bool = False,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    q = db.query(Recording)
+    if search and search.strip():
+        like = f"%{search.strip()}%"
+        matching_seg_rec_ids = (
+            db.query(TranscriptSegment.recording_id)
+            .filter(
+                TranscriptSegment.recording_id.isnot(None),
+                TranscriptSegment.text.ilike(like),
+            )
+            .subquery()
+        )
+        q = q.filter(
+            or_(
+                Recording.title.ilike(like),
+                Recording.reference_code.ilike(like),
+                Recording.facility_zone.ilike(like),
+                Recording.original_filename.ilike(like),
+                Recording.id.in_(matching_seg_rec_ids),
+            )
+        )
+    if status_filter:
+        q = q.filter(Recording.processing_status == status_filter)
+    if flagged_only:
+        flagged_rec_ids = (
+            db.query(Detection.recording_id)
+            .filter(Detection.recording_id.isnot(None), Detection.category_code != "ROUTINE")
+            .subquery()
+        )
+        q = q.filter(Recording.id.in_(flagged_rec_ids))
+
+    rows = q.order_by(Recording.created_at.desc()).all()
+    return [_serialize_recording(r, db) for r in rows]
+
+
+@api_router.post("/recordings/upload", response_model=RecordingDetailOut, status_code=201, tags=["Recordings"])
+async def upload_recording(
+    request: Request,
+    file: UploadFile = File(...),
+    title: str = Form(""),
+    facility_zone: str = Form("Visitor Wing A"),
+    participant_label: str = Form("Unverified Participants"),
+    consent_status: str = Form("AUTHORISED_RECORDING"),
+    manual_transcript: str = Form(""),
+    run_asr: bool = Form(True),
+    current_user: User = Depends(require_permissions("recordings:upload")),
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    filename = file.filename or "recording.wav"
+    ext = Path(filename).suffix.lower()
+    if ext not in ALLOWED_AUDIO_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported audio format '{ext}'. Allowed: {', '.join(sorted(ALLOWED_AUDIO_EXTENSIONS))}",
+        )
+
+    data = await file.read()
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    if len(data) == 0:
+        raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
+    if len(data) > max_bytes:
+        raise HTTPException(status_code=413, detail=f"File exceeds {settings.max_upload_size_mb} MB limit.")
+
+    storage = get_storage_backend()
+    storage_key, sha256_hex, size_bytes = storage.save_bytes(data, filename, prefix="recordings")
+    saved_path = storage.get_path(storage_key)
+    duration_sec, sample_rate, channels, peaks = inspect_audio_metadata(saved_path)
+
+    ref_code = f"REC-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
+    rec = Recording(
+        reference_code=ref_code,
+        title=title.strip() or Path(filename).stem.replace("_", " ").title(),
+        original_filename=filename,
+        storage_key=storage_key,
+        content_type=file.content_type or f"audio/{ext.lstrip('.')}",
+        file_size_bytes=size_bytes,
+        duration_seconds=duration_sec,
+        sample_rate=sample_rate,
+        channels=channels,
+        integrity_hash_sha256=sha256_hex,
+        facility_zone=facility_zone.strip() or "Visitor Wing A",
+        participant_label=participant_label.strip() or "Unverified Participants",
+        consent_status=consent_status,
+        processing_status="PROCESSING",
+        waveform_peaks=peaks,
+        is_demo_data=False,
+        uploaded_by_id=current_user.id,
+        recorded_at=datetime.now(timezone.utc),
+    )
+    db.add(rec)
+    db.flush()
+
+    created_alerts: List[Alert] = []
+    if manual_transcript.strip():
+        lines = [ln.strip() for ln in manual_transcript.splitlines() if ln.strip()]
+        seg_dur = (duration_sec / len(lines)) if (duration_sec > 0 and lines) else 6.0
+        prev_txt = ""
+        for idx, line in enumerate(lines):
+            _, _, alert, _ = analyze_and_persist_segment(
+                db=db,
+                text=line,
+                start_time_sec=idx * seg_dur,
+                end_time_sec=(idx + 1) * seg_dur,
+                speaker_label="Speaker Unknown",
+                asr_confidence=None,
+                recording=rec,
+                segment_index=idx,
+                neighbor_context=prev_txt,
+                is_demo_data=False,
+            )
+            if alert:
+                created_alerts.append(alert)
+            prev_txt = line
+        rec.processing_status = "COMPLETED"
+        rec.asr_engine_used = "manual-transcript-input"
+        rec.processing_note = f"Analyzed {len(lines)} submitted transcript segment(s) with contextual classifier."
+        rec.analyzed_at = datetime.now(timezone.utc)
+    elif run_asr:
+        asr_result = get_asr_adapter().transcribe_file(saved_path)
+        rec.asr_engine_used = asr_result.engine
+        rec.processing_note = asr_result.note
+        if asr_result.status == "COMPLETED" and asr_result.segments:
+            prev_txt = ""
+            for idx, seg in enumerate(asr_result.segments):
+                _, _, alert, _ = analyze_and_persist_segment(
+                    db=db,
+                    text=seg.text,
+                    start_time_sec=seg.start_time_sec,
+                    end_time_sec=seg.end_time_sec,
+                    speaker_label=seg.speaker_label,
+                    asr_confidence=seg.confidence,
+                    recording=rec,
+                    segment_index=idx,
+                    neighbor_context=prev_txt,
+                    is_demo_data=False,
+                )
+                if alert:
+                    created_alerts.append(alert)
+                prev_txt = seg.text
+            rec.processing_status = "COMPLETED"
+            rec.analyzed_at = datetime.now(timezone.utc)
+        else:
+            rec.processing_status = asr_result.status
+    else:
+        rec.processing_status = "TRANSCRIPTION_PENDING"
+        rec.processing_note = "Audio securely stored. Automatic ASR skipped by request."
+
+    record_audit_event(
+        db,
+        action="RECORDING_UPLOADED",
+        resource_type="RECORDING",
+        resource_id=rec.id,
+        actor=current_user,
+        details={"reference_code": ref_code, "filename": filename, "size_bytes": size_bytes, "status": rec.processing_status},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+
+    # Broadcast newly generated alerts to live subscribers
+    names = _user_name_map(db)
+    for alert in created_alerts:
+        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"))
+
+    return get_recording_detail(rec.id, request, current_user, db)
+
+
+@api_router.get("/recordings/{recording_id}", response_model=RecordingDetailOut, tags=["Recordings"])
+def get_recording_detail(
+    recording_id: str,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rec = db.query(Recording).filter(Recording.id == recording_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Recording not found.")
+    base = _serialize_recording(rec, db)
+    segments = (
+        db.query(TranscriptSegment)
+        .filter(TranscriptSegment.recording_id == rec.id)
+        .order_by(TranscriptSegment.start_time_sec.asc(), TranscriptSegment.segment_index.asc())
+        .all()
+    )
+    detections = (
+        db.query(Detection)
+        .filter(Detection.recording_id == rec.id)
+        .order_by(Detection.start_time_sec.asc())
+        .all()
+    )
+    notes = (
+        db.query(EvidenceNote)
+        .filter(EvidenceNote.recording_id == rec.id)
+        .order_by(EvidenceNote.created_at.desc())
+        .all()
+    )
+    return RecordingDetailOut(
+        **base.model_dump(),
+        segments=[TranscriptSegmentOut.model_validate(s) for s in segments],
+        detections=[DetectionOut.model_validate(d) for d in detections],
+        evidence_notes=[EvidenceNoteOut.model_validate(n) for n in notes],
+    )
+
+
+@api_router.get("/recordings/{recording_id}/audio", tags=["Recordings"])
+def stream_recording_audio(
+    recording_id: str,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Protected audio streaming endpoint — requires auth and logs access."""
+    rec = db.query(Recording).filter(Recording.id == recording_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Recording not found.")
+    if not rec.storage_key:
+        raise HTTPException(status_code=404, detail="No binary audio file attached to this simulated demo record.")
+    storage = get_storage_backend()
+    if not storage.exists(rec.storage_key):
+        raise HTTPException(status_code=404, detail="Protected audio file missing from storage vault.")
+    record_audit_event(
+        db,
+        action="EVIDENCE_AUDIO_ACCESSED",
+        resource_type="RECORDING",
+        resource_id=rec.id,
+        actor=current_user,
+        details={"reference_code": rec.reference_code},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    return FileResponse(path=storage.get_path(rec.storage_key), media_type=rec.content_type, filename=rec.original_filename)
+
+
+@api_router.post("/recordings/{recording_id}/reprocess", response_model=RecordingDetailOut, tags=["Recordings"])
+async def reprocess_recording_asr(
+    recording_id: str,
+    request: Request,
+    current_user: User = Depends(require_permissions("recordings:upload")),
+    db: Session = Depends(get_db),
+):
+    """Re-run automatic multilingual speech-to-text and contextual detection on an uploaded recording."""
+    rec = db.query(Recording).filter(Recording.id == recording_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Recording not found.")
+    if not rec.storage_key:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot run ASR on a simulated demo record with no attached audio binary.",
+        )
+    storage = get_storage_backend()
+    if not storage.exists(rec.storage_key):
+        raise HTTPException(status_code=404, detail="Audio file not found in protected storage vault.")
+
+    saved_path = storage.get_path(rec.storage_key)
+    asr_result = get_asr_adapter().transcribe_file(saved_path)
+    rec.asr_engine_used = asr_result.engine
+    rec.processing_note = asr_result.note
+
+    created_alerts: List[Alert] = []
+    if asr_result.status == "COMPLETED" and asr_result.segments:
+        # Clear previous segments & unreviewed auto-detections for clean re-analysis
+        db.query(Incident).filter(Incident.recording_id == rec.id, Incident.is_auto_generated == True).delete(synchronize_session=False)  # noqa: E712
+        db.query(Alert).filter(Alert.recording_id == rec.id).delete(synchronize_session=False)
+        db.query(Detection).filter(Detection.recording_id == rec.id).delete(synchronize_session=False)
+        db.query(TranscriptSegment).filter(TranscriptSegment.recording_id == rec.id).delete(synchronize_session=False)
+        rec.detected_languages = []
+        db.flush()
+
+        prev_txt = ""
+        for idx, seg in enumerate(asr_result.segments):
+            _, _, alert, _ = analyze_and_persist_segment(
+                db=db,
+                text=seg.text,
+                start_time_sec=seg.start_time_sec,
+                end_time_sec=seg.end_time_sec,
+                speaker_label=seg.speaker_label,
+                asr_confidence=seg.confidence,
+                recording=rec,
+                segment_index=idx,
+                neighbor_context=prev_txt,
+                is_demo_data=rec.is_demo_data,
+            )
+            if alert:
+                created_alerts.append(alert)
+            prev_txt = seg.text
+        rec.processing_status = "COMPLETED"
+        rec.analyzed_at = datetime.now(timezone.utc)
+    else:
+        rec.processing_status = asr_result.status
+
+    record_audit_event(
+        db,
+        action="RECORDING_ASR_REPROCESSED",
+        resource_type="RECORDING",
+        resource_id=rec.id,
+        actor=current_user,
+        details={"status": rec.processing_status, "engine": rec.asr_engine_used, "segments": len(asr_result.segments)},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+
+    names = _user_name_map(db)
+    for alert in created_alerts:
+        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"))
+
+    return get_recording_detail(rec.id, request, current_user, db)
+
+
+@api_router.delete("/recordings/{recording_id}", status_code=204, tags=["Recordings"])
+def delete_recording(
+    recording_id: str,
+    request: Request,
+    current_user: User = Depends(require_permissions("recordings:upload")),
+    db: Session = Depends(get_db),
+):
+    """Delete a recording and its protected vault file (Admin or uploader only)."""
+    rec = db.query(Recording).filter(Recording.id == recording_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Recording not found.")
+    is_admin = "*" in (current_user.role.permissions or [])
+    if not is_admin and rec.uploaded_by_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Only administrators or the uploading officer may delete this recording.")
+
+    if rec.storage_key:
+        try:
+            get_storage_backend().delete(rec.storage_key)
+        except Exception:
+            pass
+
+    db.query(Incident).filter(Incident.recording_id == rec.id).delete(synchronize_session=False)
+    db.query(Alert).filter(Alert.recording_id == rec.id).delete(synchronize_session=False)
+    ref_code = rec.reference_code
+    db.delete(rec)
+    record_audit_event(
+        db,
+        action="RECORDING_DELETED",
+        resource_type="RECORDING",
+        resource_id=recording_id,
+        actor=current_user,
+        details={"reference_code": ref_code},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    return None
+
+
+@api_router.post("/recordings/{recording_id}/verify-integrity", tags=["Recordings"])
+def verify_recording_integrity(
+    recording_id: str,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rec = db.query(Recording).filter(Recording.id == recording_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Recording not found.")
+    if not rec.storage_key:
+        return {"verified": False, "reason": "Simulated demo record has no attached binary file.", "expected_sha256": rec.integrity_hash_sha256}
+    verified = get_storage_backend().verify_integrity(rec.storage_key, rec.integrity_hash_sha256)
+    record_audit_event(
+        db,
+        action="INTEGRITY_VERIFIED",
+        resource_type="RECORDING",
+        resource_id=rec.id,
+        actor=current_user,
+        details={"verified": verified},
+        ip_address=request.client.host if request.client else None,
+    )
+    db.commit()
+    return {"verified": verified, "expected_sha256": rec.integrity_hash_sha256, "checked_at": datetime.now(timezone.utc).isoformat()}
+
+
+@api_router.post("/recordings/{recording_id}/analyze-text", tags=["Recordings"])
+async def add_and_analyze_segment(
+    recording_id: str,
+    payload: AnalyzeTextRequest,
+    current_user: User = Depends(require_permissions("recordings:upload")),
+    db: Session = Depends(get_db),
+):
+    rec = db.query(Recording).filter(Recording.id == recording_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Recording not found.")
+    idx = db.query(func.count(TranscriptSegment.id)).filter(TranscriptSegment.recording_id == rec.id).scalar() or 0
+    seg, det, alert, inc = analyze_and_persist_segment(
+        db=db,
+        text=payload.text,
+        start_time_sec=payload.start_time_sec,
+        end_time_sec=payload.end_time_sec,
+        speaker_label=payload.speaker_label,
+        asr_confidence=None,
+        recording=rec,
+        segment_index=idx,
+        is_demo_data=rec.is_demo_data,
+    )
+    rec.processing_status = "COMPLETED"
+    rec.analyzed_at = datetime.now(timezone.utc)
+    record_audit_event(
+        db,
+        action="SEGMENT_ANALYZED",
+        resource_type="RECORDING",
+        resource_id=rec.id,
+        actor=current_user,
+        details={"segment_id": seg.id, "category": det.category_code},
+    )
+    db.commit()
+    names = _user_name_map(db)
+    if alert:
+        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"))
+    return {
+        "segment": TranscriptSegmentOut.model_validate(seg).model_dump(mode="json"),
+        "detection": DetectionOut.model_validate(det).model_dump(mode="json"),
+        "alert": _serialize_alert(alert, names).model_dump(mode="json") if alert else None,
+        "incident": _serialize_incident(inc, names).model_dump(mode="json") if inc else None,
+    }
+
+
+@api_router.post("/recordings/{recording_id}/notes", response_model=EvidenceNoteOut, tags=["Evidence"])
+def add_evidence_note(
+    recording_id: str,
+    payload: EvidenceNoteCreate,
+    current_user: User = Depends(require_permissions("alerts:manage")),
+    db: Session = Depends(get_db),
+):
+    rec = db.query(Recording).filter(Recording.id == recording_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Recording not found.")
+    note = EvidenceNote(
+        recording_id=rec.id,
+        author_id=current_user.id,
+        author_name=current_user.full_name,
+        note=payload.note.strip(),
+    )
+    db.add(note)
+    record_audit_event(
+        db,
+        action="EVIDENCE_NOTE_ADDED",
+        resource_type="RECORDING",
+        resource_id=rec.id,
+        actor=current_user,
+    )
+    db.commit()
+    db.refresh(note)
+    return EvidenceNoteOut.model_validate(note)
+
+
+# ==============================================================================
+# TRANSCRIPT EXPLORER
+# ==============================================================================
+@api_router.get("/transcripts/search", tags=["Transcripts"])
+def search_transcripts(
+    q: Optional[str] = None,
+    language: Optional[str] = None,
+    category: Optional[str] = None,
+    recording_id: Optional[str] = None,
+    flagged_only: bool = False,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    query = db.query(TranscriptSegment)
+    if q:
+        query = query.filter(TranscriptSegment.text.ilike(f"%{q.strip()}%"))
+    if language:
+        query = query.filter(TranscriptSegment.language_code == language)
+    if recording_id:
+        query = query.filter(TranscriptSegment.recording_id == recording_id)
+    if flagged_only:
+        query = query.filter(TranscriptSegment.is_flagged == True)  # noqa: E712
+
+    segments = query.order_by(TranscriptSegment.created_at.desc()).limit(150).all()
+    rec_map = {r.id: r for r in db.query(Recording).all()}
+    det_by_seg = {}
+    for d in db.query(Detection).all():
+        if d.segment_id:
+            det_by_seg[d.segment_id] = d
+
+    results = []
+    for s in segments:
+        det = det_by_seg.get(s.id)
+        if category and (not det or det.category_code != category):
+            continue
+        rec = rec_map.get(s.recording_id) if s.recording_id else None
+        results.append({
+            **TranscriptSegmentOut.model_validate(s).model_dump(mode="json"),
+            "recording_title": rec.title if rec else None,
+            "recording_ref": rec.reference_code if rec else None,
+            "is_demo_data": rec.is_demo_data if rec else False,
+            "detection_category": det.category_code if det else "ROUTINE",
+            "detection_category_name": det.category_name if det else "Routine Communication",
+            "detection_priority": det.priority if det else "INFO",
+            "context_classification": det.context_classification if det else "ROUTINE_CONTEXT",
+            "explanation": det.explanation if det else "",
+        })
+    return results
+
+
+# ==============================================================================
+# AI INTELLIGENCE SANDBOX & DETECTIONS
+# ==============================================================================
+@api_router.get("/detections", response_model=List[DetectionOut], tags=["AI Intelligence"])
+def list_detections(
+    category: Optional[str] = None,
+    include_routine: bool = False,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    q = db.query(Detection)
+    if not include_routine:
+        q = q.filter(Detection.category_code != "ROUTINE")
+    if category:
+        q = q.filter(Detection.category_code == category)
+    return [DetectionOut.model_validate(d) for d in q.order_by(Detection.created_at.desc()).limit(120).all()]
+
+
+@api_router.post("/intelligence/evaluate-text", tags=["AI Intelligence"])
+def evaluate_text_contextual(
+    payload: AnalyzeTextRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Non-persistent interactive contextual analysis endpoint for testing Kannada/English/Hindi text."""
+    lang = identify_segment_language(payload.text)
+    result = get_contextual_classifier().classify_segment(
+        text=payload.text,
+        language_code=lang.code,
+        db=db,
+    )
+    return {
+        "input_text": payload.text,
+        "language": {
+            "code": lang.code,
+            "label": lang.label,
+            "confidence": lang.confidence,
+            "script_breakdown": lang.script_breakdown,
+        },
+        "classification": {
+            "category_code": result.category_code,
+            "category_name": result.category_name,
+            "priority": result.priority,
+            "context_classification": result.context_classification,
+            "confidence": result.confidence,
+            "explanation": result.explanation,
+            "matched_signals": result.matched_signals,
+            "should_alert": result.should_alert,
+            "should_create_incident": result.should_create_incident,
+            "model_name": result.model_name,
+            "config_version": result.config_version,
+        },
+    }
+
+
+# ==============================================================================
+# ALERTS
+# ==============================================================================
+@api_router.get("/alerts", response_model=List[AlertOut], tags=["Alerts"])
+def list_alerts(
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    priority: Optional[str] = None,
+    category: Optional[str] = None,
+    search: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    q = db.query(Alert)
+    if status_filter:
+        q = q.filter(Alert.status == status_filter)
+    if priority:
+        q = q.filter(Alert.priority == priority)
+    if category:
+        q = q.filter(Alert.category_code == category)
+    if search:
+        like = f"%{search.strip()}%"
+        q = q.filter(or_(Alert.alert_code.ilike(like), Alert.summary.ilike(like), Alert.excerpt.ilike(like)))
+    names = _user_name_map(db)
+    return [_serialize_alert(a, names) for a in q.order_by(Alert.created_at.desc()).all()]
+
+
+@api_router.patch("/alerts/{alert_id}", response_model=AlertOut, tags=["Alerts"])
+async def update_alert(
+    alert_id: str,
+    payload: AlertUpdateRequest,
+    current_user: User = Depends(require_permissions("alerts:manage")),
+    db: Session = Depends(get_db),
+):
+    alert = db.query(Alert).filter(Alert.id == alert_id).first()
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found.")
+    history = list(alert.history or [])
+    now = datetime.now(timezone.utc)
+    if payload.status and payload.status != alert.status:
+        old_status = alert.status
+        alert.status = payload.status
+        if payload.status == "ACKNOWLEDGED" and not alert.acknowledged_at:
+            alert.acknowledged_at = now
+        if payload.status in ("RESOLVED", "FALSE_POSITIVE"):
+            alert.resolved_at = now
+            det = db.query(Detection).filter(Detection.id == alert.detection_id).first()
+            if det:
+                det.review_status = payload.status
+        history.append({
+            "timestamp": now.isoformat(),
+            "actor": current_user.full_name,
+            "action": f"STATUS_{payload.status}",
+            "note": payload.officer_remarks or f"Changed status from {old_status} to {payload.status}.",
+        })
+    if payload.assigned_to_id is not None:
+        alert.assigned_to_id = payload.assigned_to_id or None
+    if payload.officer_remarks is not None:
+        alert.officer_remarks = payload.officer_remarks
+    alert.history = history
+    record_audit_event(
+        db,
+        action="ALERT_UPDATED",
+        resource_type="ALERT",
+        resource_id=alert.id,
+        actor=current_user,
+        details={"status": alert.status, "alert_code": alert.alert_code},
+    )
+    db.commit()
+    db.refresh(alert)
+    out = _serialize_alert(alert, _user_name_map(db))
+    await alert_hub.broadcast("alert.updated", out.model_dump(mode="json"))
+    return out
+
+
+# ==============================================================================
+# INCIDENTS
+# ==============================================================================
+@api_router.get("/incidents", response_model=List[IncidentOut], tags=["Incidents"])
+def list_incidents(
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+    priority: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    q = db.query(Incident)
+    if status_filter:
+        q = q.filter(Incident.status == status_filter)
+    if priority:
+        q = q.filter(Incident.priority == priority)
+    names = _user_name_map(db)
+    return [_serialize_incident(i, names) for i in q.order_by(Incident.created_at.desc()).all()]
+
+
+@api_router.get("/incidents/{incident_id}", response_model=IncidentOut, tags=["Incidents"])
+def get_incident(
+    incident_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    inc = db.query(Incident).filter(Incident.id == incident_id).first()
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    return _serialize_incident(inc, _user_name_map(db))
+
+
+@api_router.patch("/incidents/{incident_id}", response_model=IncidentOut, tags=["Incidents"])
+def update_incident(
+    incident_id: str,
+    payload: IncidentUpdateRequest,
+    current_user: User = Depends(require_permissions("incidents:manage")),
+    db: Session = Depends(get_db),
+):
+    inc = db.query(Incident).filter(Incident.id == incident_id).first()
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    history = list(inc.review_history or [])
+    if payload.status and payload.status != inc.status:
+        old = inc.status
+        inc.status = payload.status
+        history.append({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "actor": current_user.full_name,
+            "action": f"STATUS_{payload.status}",
+            "note": payload.officer_remarks or f"Updated from {old} to {payload.status}.",
+        })
+    if payload.assigned_to_id is not None:
+        inc.assigned_to_id = payload.assigned_to_id or None
+    if payload.officer_remarks is not None:
+        inc.officer_remarks = payload.officer_remarks
+    inc.review_history = history
+    record_audit_event(
+        db,
+        action="INCIDENT_UPDATED",
+        resource_type="INCIDENT",
+        resource_id=inc.id,
+        actor=current_user,
+        details={"reference_code": inc.reference_code, "status": inc.status},
+    )
+    db.commit()
+    db.refresh(inc)
+    return _serialize_incident(inc, _user_name_map(db))
+
+
+# ==============================================================================
+# LIVE MONITORING
+# ==============================================================================
+@api_router.get("/live/sessions", response_model=List[LiveSessionOut], tags=["Live Monitoring"])
+def list_live_sessions(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [LiveSessionOut.model_validate(s) for s in db.query(LiveSession).order_by(LiveSession.started_at.desc()).limit(25).all()]
+
+
+@api_router.post("/live/sessions", response_model=LiveSessionOut, status_code=201, tags=["Live Monitoring"])
+def start_live_session(
+    payload: LiveSessionCreate,
+    current_user: User = Depends(require_permissions("live:monitor")),
+    db: Session = Depends(get_db),
+):
+    if not payload.consent_confirmed:
+        raise HTTPException(
+            status_code=400,
+            detail="Explicit confirmation of authorised/consented audio source is required before live monitoring.",
+        )
+    # Protected legal communications MUST NOT be routed into monitoring
+    if payload.contact_id:
+        from app.models.entities import ApprovedContact
+        contact = db.query(ApprovedContact).filter(ApprovedContact.id == payload.contact_id).first()
+        if contact and contact.is_legal_privileged:
+            record_audit_event(
+                db,
+                action="LIVE_SESSION_BLOCKED_PRIVILEGED_LEGAL",
+                resource_type="APPROVED_CONTACT",
+                resource_id=contact.id,
+                actor=current_user,
+                details={"prisoner_id": payload.prisoner_id},
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=403,
+                detail="Privileged legal communications are protected and must not be routed into monitoring.",
+            )
+    code = f"LIVE-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
+    session = LiveSession(
+        session_code=code,
+        source_id=payload.source_id,
+        prison_id=payload.prison_id,
+        prisoner_id=payload.prisoner_id,
+        contact_id=payload.contact_id,
+        operator_id=current_user.id,
+        status="CONNECTING",
+        consent_confirmed=True,
+        notes=payload.notes,
+        is_demo_data=False,
+    )
+    db.add(session)
+    record_audit_event(
+        db,
+        action="LIVE_SESSION_STARTED",
+        resource_type="LIVE_SESSION",
+        resource_id=session.id,
+        actor=current_user,
+        details={"session_code": code, "source_id": payload.source_id},
+    )
+    db.commit()
+    db.refresh(session)
+    return LiveSessionOut.model_validate(session)
+
+
+@api_router.post("/live/sessions/{session_id}/stop", response_model=LiveSessionOut, tags=["Live Monitoring"])
+def stop_live_session(
+    session_id: str,
+    current_user: User = Depends(require_permissions("live:monitor")),
+    db: Session = Depends(get_db),
+):
+    session = db.query(LiveSession).filter(LiveSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Live session not found.")
+    session.status = "STOPPED"
+    session.ended_at = datetime.now(timezone.utc)
+    record_audit_event(
+        db,
+        action="LIVE_SESSION_STOPPED",
+        resource_type="LIVE_SESSION",
+        resource_id=session.id,
+        actor=current_user,
+        details={"session_code": session.session_code, "chunks_received": session.chunks_received},
+    )
+    db.commit()
+    db.refresh(session)
+    return LiveSessionOut.model_validate(session)
+
+
+@api_router.post("/live/sessions/{session_id}/segment", tags=["Live Monitoring"])
+async def submit_live_segment(
+    session_id: str,
+    payload: AnalyzeTextRequest,
+    current_user: User = Depends(require_permissions("live:monitor")),
+    db: Session = Depends(get_db),
+):
+    """Ingest a live transcript segment (e.g. from browser speech preview or authorised feed) and run contextual AI."""
+    session = db.query(LiveSession).filter(LiveSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Live session not found.")
+    idx = db.query(func.count(TranscriptSegment.id)).filter(TranscriptSegment.live_session_id == session.id).scalar() or 0
+    seg, det, alert, inc = analyze_and_persist_segment(
+        db=db,
+        text=payload.text,
+        start_time_sec=payload.start_time_sec,
+        end_time_sec=payload.end_time_sec,
+        speaker_label=payload.speaker_label,
+        asr_confidence=None,
+        live_session=session,
+        segment_index=idx,
+        is_demo_data=False,
+    )
+    db.commit()
+    names = _user_name_map(db)
+    if alert:
+        await alert_hub.broadcast("alert.created", _serialize_alert(alert, names).model_dump(mode="json"))
+    return {
+        "segment": TranscriptSegmentOut.model_validate(seg).model_dump(mode="json"),
+        "detection": DetectionOut.model_validate(det).model_dump(mode="json"),
+        "alert": _serialize_alert(alert, names).model_dump(mode="json") if alert else None,
+        "incident": _serialize_incident(inc, names).model_dump(mode="json") if inc else None,
+    }
+
+
+@ws_router.websocket("/ws/alerts")
+async def websocket_alerts(websocket: WebSocket, token: Optional[str] = Query(default=None)):
+    """Authenticated WebSocket stream for real-time alert notifications."""
+    if not token:
+        await websocket.close(code=4401)
+        return
+    try:
+        decode_access_token(token)
+    except HTTPException:
+        await websocket.close(code=4401)
+        return
+
+    await alert_hub.connect(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        alert_hub.disconnect(websocket)
+    except Exception:
+        alert_hub.disconnect(websocket)
+
+
+@ws_router.websocket("/ws/live/{session_id}")
+async def websocket_live_audio(websocket: WebSocket, session_id: str, token: Optional[str] = Query(default=None)):
+    """Receives authorised browser MediaDevices binary audio chunks and reports real connection/stream status."""
+    if not token:
+        await websocket.close(code=4401)
+        return
+    try:
+        decode_access_token(token)
+    except HTTPException:
+        await websocket.close(code=4401)
+        return
+
+    await websocket.accept()
+    db = SessionLocal()
+    try:
+        session = db.query(LiveSession).filter(LiveSession.id == session_id).first()
+        if not session:
+            await websocket.send_json({"type": "status", "status": "INTERRUPTED", "message": "Live session not found."})
+            await websocket.close(code=4404)
+            return
+
+        session.status = "WAITING"
+        db.commit()
+        await websocket.send_json({
+            "type": "status",
+            "status": "WAITING",
+            "message": "WebSocket connected. Waiting for browser microphone audio chunks.",
+        })
+
+        while True:
+            msg = await websocket.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            raw_bytes = msg.get("bytes")
+            if raw_bytes:
+                session.chunks_received += 1
+                session.bytes_received += len(raw_bytes)
+                session.status = "RECEIVING"
+                session.duration_seconds = round(session.chunks_received * 1.0, 1)
+                if session.chunks_received % 3 == 0:
+                    db.commit()
+                await websocket.send_json({
+                    "type": "ack",
+                    "status": "RECEIVING",
+                    "chunks_received": session.chunks_received,
+                    "bytes_received": session.bytes_received,
+                    "message": "Receiving live audio stream. Real-time server ASR requires cached local Whisper weights.",
+                })
+            elif msg.get("text"):
+                if msg["text"] == "stop":
+                    session.status = "STOPPED"
+                    session.ended_at = datetime.now(timezone.utc)
+                    db.commit()
+                    await websocket.send_json({"type": "status", "status": "STOPPED", "message": "Monitoring stopped."})
+                    break
+    except WebSocketDisconnect:
+        pass
+    finally:
+        try:
+            session = db.query(LiveSession).filter(LiveSession.id == session_id).first()
+            if session and session.status != "STOPPED":
+                session.status = "INTERRUPTED"
+                session.ended_at = datetime.now(timezone.utc)
+                db.commit()
+        except Exception:
+            pass
+        db.close()
+
+
+# ==============================================================================
+# REPORTS & ANALYTICS
+# ==============================================================================
+@api_router.get("/reports/analytics", tags=["Reports"])
+def reports_analytics(
+    current_user: User = Depends(require_permissions("reports:view")),
+    db: Session = Depends(get_db),
+):
+    total_recordings = db.query(func.count(Recording.id)).scalar() or 0
+    total_alerts = db.query(func.count(Alert.id)).scalar() or 0
+    false_positives = db.query(func.count(Alert.id)).filter(Alert.status == "FALSE_POSITIVE").scalar() or 0
+    resolved_alerts = db.query(func.count(Alert.id)).filter(Alert.status == "RESOLVED").scalar() or 0
+    pending_alerts = db.query(func.count(Alert.id)).filter(Alert.status.in_(["NEW", "ACKNOWLEDGED", "UNDER_REVIEW", "ESCALATED"])).scalar() or 0
+
+    # Average acknowledgement time (only computed from actually acknowledged alerts)
+    ack_alerts = db.query(Alert).filter(Alert.acknowledged_at.isnot(None)).all()
+    avg_ack_sec = None
+    if ack_alerts:
+        deltas = [(a.acknowledged_at - a.created_at).total_seconds() for a in ack_alerts if a.acknowledged_at >= a.created_at]
+        avg_ack_sec = round(sum(deltas) / len(deltas), 1) if deltas else None
+
+    cat_rows = (
+        db.query(Detection.category_name, func.count(Detection.id))
+        .filter(Detection.category_code != "ROUTINE")
+        .group_by(Detection.category_name)
+        .all()
+    )
+    lang_rows = (
+        db.query(TranscriptSegment.language_label, func.count(TranscriptSegment.id))
+        .group_by(TranscriptSegment.language_label)
+        .all()
+    )
+    outcome_rows = (
+        db.query(Alert.status, func.count(Alert.id))
+        .group_by(Alert.status)
+        .all()
+    )
+
+    reviewed_total = resolved_alerts + false_positives
+    fp_rate = round((false_positives / reviewed_total) * 100, 1) if reviewed_total > 0 else None
+
+    return {
+        "data_disclaimer": "All metrics are computed strictly from persisted database records. Model evaluation metrics remain null until a verified labelled benchmark dataset is evaluated.",
+        "summary": {
+            "total_recordings": total_recordings,
+            "total_alerts": total_alerts,
+            "pending_alerts": pending_alerts,
+            "resolved_alerts": resolved_alerts,
+            "false_positives": false_positives,
+            "measured_false_positive_rate_pct": fp_rate,
+            "avg_acknowledgement_time_sec": avg_ack_sec,
+        },
+        "category_distribution": [{"category": name, "count": cnt} for name, cnt in cat_rows],
+        "language_breakdown": [{"language": name, "segments": cnt} for name, cnt in lang_rows],
+        "review_outcomes": [{"status": st, "count": cnt} for st, cnt in outcome_rows],
+        "model_evaluation": {
+            "benchmark_status": "PENDING_LABELLED_DATASET",
+            "precision": None,
+            "recall": None,
+            "f1_score": None,
+            "note": "No fabricated accuracy claims. Upload verified labelled test recordings to measure precision, recall, FP, and FN.",
+        },
+    }
+
+
+@api_router.get("/reports/export.csv", tags=["Reports"])
+def export_incidents_csv(
+    current_user: User = Depends(require_permissions("reports:view")),
+    db: Session = Depends(get_db),
+):
+    incidents = db.query(Incident).order_by(Incident.created_at.desc()).all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Reference", "Category", "Priority", "Status", "Title", "Excerpt", "Is Demo Data", "Created At"])
+    for inc in incidents:
+        writer.writerow([
+            inc.reference_code,
+            inc.category_name,
+            inc.priority,
+            inc.status,
+            inc.title,
+            inc.transcript_excerpt,
+            "YES" if inc.is_demo_data else "NO",
+            inc.created_at.isoformat(),
+        ])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=prison360_incidents_report.csv"},
+    )
+
+
+# ==============================================================================
+# ADMINISTRATION
+# ==============================================================================
+@api_router.get("/admin/users", response_model=List[UserSummary], tags=["Administration"])
+def admin_list_users(
+    current_user: User = Depends(require_permissions("audit:view")),
+    db: Session = Depends(get_db),
+):
+    return [UserSummary.model_validate(u) for u in db.query(User).order_by(User.created_at.asc()).all()]
+
+
+@api_router.post("/admin/users", response_model=UserSummary, status_code=201, tags=["Administration"])
+def admin_create_user(
+    payload: UserCreateRequest,
+    current_user: User = Depends(require_permissions("*")),
+    db: Session = Depends(get_db),
+):
+    if db.query(User).filter(User.email == payload.email.lower()).first():
+        raise HTTPException(status_code=409, detail="A user with this email already exists.")
+    role = db.query(Role).filter(Role.code == payload.role_code.upper()).first()
+    if not role:
+        raise HTTPException(status_code=400, detail=f"Invalid role code: {payload.role_code}")
+    user = User(
+        email=payload.email.lower(),
+        full_name=payload.full_name,
+        badge_number=payload.badge_number,
+        facility=payload.facility,
+        prison_id=payload.prison_id,
+        password_hash=hash_password(payload.password),
+        role_id=role.id,
+        is_active=True,
+    )
+    db.add(user)
+    record_audit_event(db, action="USER_CREATED", resource_type="USER", resource_id=user.id, actor=current_user, details={"email": user.email, "role": role.code})
+    db.commit()
+    db.refresh(user)
+    return UserSummary.model_validate(user)
+
+
+@api_router.patch("/admin/users/{user_id}", response_model=UserSummary, tags=["Administration"])
+def admin_update_user(
+    user_id: str,
+    payload: UserUpdateRequest,
+    current_user: User = Depends(require_permissions("*")),
+    db: Session = Depends(get_db),
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if payload.full_name is not None:
+        user.full_name = payload.full_name
+    if payload.badge_number is not None:
+        user.badge_number = payload.badge_number
+    if payload.facility is not None:
+        user.facility = payload.facility
+    if payload.prison_id is not None:
+        user.prison_id = payload.prison_id or None
+    if payload.is_active is not None:
+        user.is_active = payload.is_active
+    if payload.role_code is not None:
+        role = db.query(Role).filter(Role.code == payload.role_code.upper()).first()
+        if not role:
+            raise HTTPException(status_code=400, detail="Invalid role code.")
+        user.role_id = role.id
+    record_audit_event(db, action="USER_UPDATED", resource_type="USER", resource_id=user.id, actor=current_user)
+    db.commit()
+    db.refresh(user)
+    return UserSummary.model_validate(user)
+
+
+@api_router.get("/admin/roles", response_model=List[RoleSummary], tags=["Administration"])
+def admin_list_roles(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [RoleSummary.model_validate(r) for r in db.query(Role).order_by(Role.code.asc()).all()]
+
+
+@api_router.get("/admin/categories", response_model=List[DetectionCategoryOut], tags=["Administration"])
+def admin_list_categories(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [DetectionCategoryOut.model_validate(c) for c in db.query(DetectionCategory).order_by(DetectionCategory.sort_order.asc()).all()]
+
+
+@api_router.patch("/admin/categories/{category_id}", response_model=DetectionCategoryOut, tags=["Administration"])
+def admin_update_category(
+    category_id: str,
+    payload: DetectionCategoryUpdate,
+    current_user: User = Depends(require_permissions("*")),
+    db: Session = Depends(get_db),
+):
+    cat = db.query(DetectionCategory).filter(DetectionCategory.id == category_id).first()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found.")
+    if payload.default_priority is not None:
+        cat.default_priority = payload.default_priority
+    if payload.auto_incident_enabled is not None:
+        cat.auto_incident_enabled = payload.auto_incident_enabled
+    if payload.is_enabled is not None:
+        cat.is_enabled = payload.is_enabled
+    if payload.description is not None:
+        cat.description = payload.description
+    _bump_config_version(db, f"Updated category {cat.code}", current_user)
+    record_audit_event(db, action="CATEGORY_UPDATED", resource_type="DETECTION_CATEGORY", resource_id=cat.id, actor=current_user, details={"code": cat.code})
+    db.commit()
+    db.refresh(cat)
+    return DetectionCategoryOut.model_validate(cat)
+
+
+@api_router.get("/admin/rules", response_model=List[DetectionRuleOut], tags=["Administration"])
+def admin_list_rules(category: Optional[str] = None, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    q = db.query(DetectionRule)
+    if category:
+        q = q.filter(DetectionRule.category_code == category)
+    return [DetectionRuleOut.model_validate(r) for r in q.order_by(DetectionRule.category_code.asc(), DetectionRule.phrase.asc()).all()]
+
+
+@api_router.post("/admin/rules", response_model=DetectionRuleOut, status_code=201, tags=["Administration"])
+def admin_create_rule(
+    payload: DetectionRuleCreate,
+    current_user: User = Depends(require_permissions("*")),
+    db: Session = Depends(get_db),
+):
+    ver = _bump_config_version(db, f"Added rule '{payload.phrase}' to {payload.category_code}", current_user)
+    rule = DetectionRule(
+        category_code=payload.category_code,
+        language_code=payload.language_code,
+        phrase=payload.phrase.strip(),
+        rule_type=payload.rule_type,
+        weight=payload.weight,
+        requires_context=payload.requires_context,
+        is_enabled=payload.is_enabled,
+        version=ver,
+    )
+    db.add(rule)
+    record_audit_event(db, action="RULE_CREATED", resource_type="DETECTION_RULE", actor=current_user, details={"phrase": payload.phrase, "version": ver})
+    db.commit()
+    db.refresh(rule)
+    return DetectionRuleOut.model_validate(rule)
+
+
+@api_router.patch("/admin/rules/{rule_id}", response_model=DetectionRuleOut, tags=["Administration"])
+def admin_update_rule(
+    rule_id: str,
+    payload: DetectionRuleUpdate,
+    current_user: User = Depends(require_permissions("*")),
+    db: Session = Depends(get_db),
+):
+    rule = db.query(DetectionRule).filter(DetectionRule.id == rule_id).first()
+    if not rule:
+        raise HTTPException(status_code=404, detail="Rule not found.")
+    ver = _bump_config_version(db, f"Updated rule '{rule.phrase}'", current_user)
+    if payload.phrase is not None:
+        rule.phrase = payload.phrase.strip()
+    if payload.language_code is not None:
+        rule.language_code = payload.language_code
+    if payload.rule_type is not None:
+        rule.rule_type = payload.rule_type
+    if payload.weight is not None:
+        rule.weight = payload.weight
+    if payload.requires_context is not None:
+        rule.requires_context = payload.requires_context
+    if payload.is_enabled is not None:
+        rule.is_enabled = payload.is_enabled
+    rule.version = ver
+    record_audit_event(db, action="RULE_UPDATED", resource_type="DETECTION_RULE", resource_id=rule.id, actor=current_user, details={"version": ver, "is_enabled": rule.is_enabled})
+    db.commit()
+    db.refresh(rule)
+    return DetectionRuleOut.model_validate(rule)
+
+
+@api_router.delete("/admin/rules/{rule_id}", status_code=204, tags=["Administration"])
+def admin_delete_rule(
+    rule_id: str,
+    current_user: User = Depends(require_permissions("*")),
+    db: Session = Depends(get_db),
+):
+    rule = db.query(DetectionRule).filter(DetectionRule.id == rule_id).first()
+    if not rule:
+        raise HTTPException(status_code=404, detail="Rule not found.")
+    ver = _bump_config_version(db, f"Deleted rule '{rule.phrase}'", current_user)
+    db.delete(rule)
+    record_audit_event(db, action="RULE_DELETED", resource_type="DETECTION_RULE", resource_id=rule_id, actor=current_user, details={"version": ver})
+    db.commit()
+    return None
+
+
+@api_router.get("/admin/config-versions", tags=["Administration"])
+def admin_list_config_versions(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.query(DetectionConfigVersion).order_by(DetectionConfigVersion.version_number.desc()).limit(20).all()
+    return [{"version_number": r.version_number, "summary": r.summary, "created_at": r.created_at.isoformat()} for r in rows]
+
+
+@api_router.get("/admin/sources", response_model=List[AudioSourceOut], tags=["Administration"])
+def list_audio_sources(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [AudioSourceOut.model_validate(s) for s in db.query(AudioSource).order_by(AudioSource.code.asc()).all()]
+
+
+@api_router.post("/admin/sources", response_model=AudioSourceOut, status_code=201, tags=["Administration"])
+def create_audio_source(
+    payload: AudioSourceCreate,
+    current_user: User = Depends(require_permissions("*")),
+    db: Session = Depends(get_db),
+):
+    if db.query(AudioSource).filter(AudioSource.code == payload.code).first():
+        raise HTTPException(status_code=409, detail="Audio source code already exists.")
+    src = AudioSource(**payload.model_dump(), health_status="READY")
+    db.add(src)
+    record_audit_event(db, action="AUDIO_SOURCE_ADDED", resource_type="AUDIO_SOURCE", actor=current_user, details={"code": payload.code})
+    db.commit()
+    db.refresh(src)
+    return AudioSourceOut.model_validate(src)
+
+
+@api_router.delete("/admin/sources/{source_id}", status_code=204, tags=["Administration"])
+def delete_audio_source(
+    source_id: str,
+    current_user: User = Depends(require_permissions("*")),
+    db: Session = Depends(get_db),
+):
+    src = db.query(AudioSource).filter(AudioSource.id == source_id).first()
+    if not src:
+        raise HTTPException(status_code=404, detail="Audio source not found.")
+    code = src.code
+    db.delete(src)
+    record_audit_event(db, action="AUDIO_SOURCE_DELETED", resource_type="AUDIO_SOURCE", resource_id=source_id, actor=current_user, details={"code": code})
+    db.commit()
+    return None
+
+
+@api_router.get("/admin/audit-logs", response_model=List[AuditLogOut], tags=["Administration"])
+def list_audit_logs(
+    limit: int = Query(default=100, le=500),
+    action: Optional[str] = None,
+    current_user: User = Depends(require_permissions("audit:view")),
+    db: Session = Depends(get_db),
+):
+    q = db.query(AuditLog)
+    if action:
+        q = q.filter(AuditLog.action.ilike(f"%{action}%"))
+    return [AuditLogOut.model_validate(l) for l in q.order_by(AuditLog.created_at.desc()).limit(limit).all()]
+
+
+@api_router.get("/admin/settings", response_model=List[SystemSettingOut], tags=["Administration"])
+def list_settings(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [SystemSettingOut.model_validate(s) for s in db.query(SystemSetting).order_by(SystemSetting.key.asc()).all()]
+
+
+@api_router.patch("/admin/settings/{key}", response_model=SystemSettingOut, tags=["Administration"])
+def update_setting(
+    key: str,
+    payload: SystemSettingUpdate,
+    current_user: User = Depends(require_permissions("*")),
+    db: Session = Depends(get_db),
+):
+    setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
+    if not setting:
+        raise HTTPException(status_code=404, detail="Setting not found.")
+    setting.value = payload.value
+    record_audit_event(db, action="SETTING_UPDATED", resource_type="SETTING", resource_id=key, actor=current_user)
+    db.commit()
+    db.refresh(setting)
+    return SystemSettingOut.model_validate(setting)
+

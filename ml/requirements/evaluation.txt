@@ -1,0 +1,5 @@
+# PRISON360 ML — Evaluation Dependencies
+-r base.txt
+pytest>=8.0.0
+matplotlib>=3.8.0
+

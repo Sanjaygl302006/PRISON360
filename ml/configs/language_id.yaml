@@ -1,0 +1,7 @@
+# Language Identification Configuration
+task: language_id
+languages: [kn, en, hi, code-mixed, unknown]
+segment_level: true
+baseline: heuristic_script_lexicon
+future_model: compact_multilingual_transformer
+

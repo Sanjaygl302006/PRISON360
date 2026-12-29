@@ -1,0 +1,140 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-inter: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-manrope: "Manrope", "Inter", system-ui, sans-serif;
+  --surface-bg: #ffffff;
+  --surface-panel: #ffffff;
+  --surface-elevated: #faf6e6;
+  --surface-border: #e2dcc5;
+  --text-primary: #1d2418;
+  --text-secondary: #525e49;
+  --text-muted: #737f69;
+  --olive: #4a5d3f;
+  --olive-deep: #36462e;
+  --sand: #faf3d6;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--surface-bg);
+    color: var(--text-primary);
+    font-family: var(--font-inter);
+    font-size: 14px;
+    line-height: 1.55;
+    letter-spacing: -0.006em;
+    color-scheme: light;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1 {
+    font-family: var(--font-manrope);
+    font-size: 1.625rem;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -0.028em;
+    color: var(--olive-deep);
+  }
+
+  h2 {
+    font-family: var(--font-manrope);
+    font-size: 0.975rem;
+    line-height: 1.35;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--olive-deep);
+  }
+
+  h3 {
+    font-family: var(--font-manrope);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+
+  p {
+    line-height: 1.55;
+  }
+
+  /* Aligned table typography */
+  table th {
+    font-family: var(--font-manrope);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    vertical-align: middle;
+    line-height: 1.2;
+  }
+
+  table td {
+    vertical-align: middle;
+    line-height: 1.4;
+  }
+
+  /* Consistent form & button baseline alignment */
+  button,
+  a {
+    line-height: 1.25;
+  }
+
+  input,
+  select,
+  textarea {
+    font-family: var(--font-inter);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    color: var(--text-primary);
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid rgba(74, 93, 63, 0.45);
+    outline-offset: 1px;
+  }
+
+  /* Crisp white text on olive green solid buttons */
+  .bg-amberx {
+    color: #ffffff !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #ffffff;
+}
+::-webkit-scrollbar-thumb {
+  background: #d9d2b6;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--olive);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

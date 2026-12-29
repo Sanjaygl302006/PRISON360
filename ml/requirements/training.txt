@@ -1,0 +1,12 @@
+# PRISON360 ML — Training Dependencies (install inside dedicated .venv-ml)
+# For RTX 3050 6GB GPU, install CUDA-enabled PyTorch separately from:
+# https://pytorch.org/get-started/locally/
+-r base.txt
+transformers>=4.40.0
+datasets>=2.18.0
+soundfile>=0.12.1
+librosa>=0.10.1
+matplotlib>=3.8.0
+accelerate>=0.28.0
+peft>=0.10.0
+

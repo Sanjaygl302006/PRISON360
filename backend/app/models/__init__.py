@@ -1,0 +1,46 @@
+"""ORM entity exports."""
+
+from app.models.entities import (
+    Alert,
+    ApprovedContact,
+    AudioSource,
+    AuditLog,
+    Detection,
+    DetectionCategory,
+    DetectionConfigVersion,
+    DetectionRule,
+    EvidenceNote,
+    Incident,
+    LiveSession,
+    Prison,
+    Prisoner,
+    PrisonerHistoryEvent,
+    Recording,
+    Role,
+    SystemSetting,
+    TranscriptSegment,
+    User,
+)
+
+__all__ = [
+    "Role",
+    "Prison",
+    "User",
+    "Prisoner",
+    "ApprovedContact",
+    "PrisonerHistoryEvent",
+    "AudioSource",
+    "Recording",
+    "LiveSession",
+    "TranscriptSegment",
+    "DetectionCategory",
+    "DetectionConfigVersion",
+    "DetectionRule",
+    "Detection",
+    "Alert",
+    "Incident",
+    "EvidenceNote",
+    "AuditLog",
+    "SystemSetting",
+]
+

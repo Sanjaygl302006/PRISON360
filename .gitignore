@@ -1,0 +1,55 @@
+# PRISON360 — Protected Local Development & Production Ignore Rules
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+backend/venv/
+backend/.pytest_cache/
+.pytest_cache/
+
+# Local Database & Evidence Vault (NEVER commit sensitive recordings)
+data/
+backend/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Node / Next.js
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+*.log
+npm-debug.log*
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# ML Datasets, Checkpoints, Experiments & Virtual Envs (NEVER commit large or private data)
+.venv-ml/
+ml/data/raw/
+ml/data/processed/
+ml/data/annotations/
+ml/data/manifests/
+ml/data/splits/
+ml/data/exports/
+ml/experiments/
+ml/checkpoints/
+ml/reports/
+*.pt
+*.pth
+*.safetensors
+*.onnx
+*.joblib
+
+

@@ -1,0 +1,95 @@
+"""Application configuration loaded from environment variables."""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import List, Optional
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = BACKEND_ROOT.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(str(PROJECT_ROOT / ".env"), str(BACKEND_ROOT / ".env")),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    app_name: str = "PRISON360"
+    app_env: str = "production"
+    app_debug: bool = False
+    api_v1_prefix: str = "/api/v1"
+
+    # Security
+    secret_key: str = Field(
+        default="replace-with-strong-random-secret-key-before-deployment"
+    )
+    access_token_expire_minutes: int = 480
+    jwt_algorithm: str = "HS256"
+
+    # Database (PostgreSQL in production, SQLite fallback for local deployment)
+    database_url: str = Field(
+        default=f"sqlite:///{(BACKEND_ROOT / 'data' / 'prison360.db').as_posix()}"
+    )
+
+    # Storage
+    storage_backend: str = "local"
+    local_storage_path: str = str(BACKEND_ROOT / "data" / "evidence_vault")
+    max_upload_size_mb: int = 100
+    retention_days_default: int = 365
+
+    # CORS
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    # AI / Speech Recognition
+    asr_provider: str = "auto"  # auto | faster_whisper | unavailable
+    whisper_model_size: str = "base"
+    whisper_device: str = "cpu"
+    whisper_compute_type: str = "int8"
+
+    # Contextual Classifier
+    classifier_provider: str = "contextual_rules"
+    auto_incident_min_confidence: float = 0.55
+    auto_incident_min_priority: str = "MEDIUM"
+
+    # Live Audio
+    live_audio_sample_rate: int = 16000
+    live_audio_chunk_seconds: float = 3.0
+    max_concurrent_live_sessions: int = 10
+
+    # Optional one-time administrator bootstrap (never hardcoded)
+    bootstrap_admin_email: Optional[str] = None
+    bootstrap_admin_password: Optional[str] = None
+    bootstrap_admin_name: str = "System Administrator"
+
+    @property
+    def cors_origin_list(self) -> List[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+    @property
+    def storage_dir(self) -> Path:
+        path = Path(self.local_storage_path)
+        if not path.is_absolute():
+            path = (BACKEND_ROOT / path).resolve()
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+
+@lru_cache
+def get_settings() -> Settings:
+    settings = Settings()
+    if settings.is_sqlite:
+        db_path_str = settings.database_url.replace("sqlite:///", "", 1)
+        db_path = Path(db_path_str)
+        if db_path.parent:
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+    _ = settings.storage_dir
+    return settings

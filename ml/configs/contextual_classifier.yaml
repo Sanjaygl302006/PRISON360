@@ -1,0 +1,33 @@
+# Contextual Text Classification — Experiment Configuration
+task: contextual_classification
+experiment_name: contextual_tfidf_logreg_baseline
+model:
+  architecture: tfidf_logreg
+  max_features: 12000
+  ngram_range: [1, 2]
+  class_weight: balanced
+  max_iter: 1000
+  C: 1.0
+data:
+  manifest_path: null
+  split_manifest_path: null
+  text_field: text
+  label_field: label
+training:
+  seed: 42
+  require_gpu: false
+  batch_size: 4
+  gradient_accumulation_steps: 4
+  fp16: true
+labels:
+  - DIRECT_THREAT_EXPRESSION
+  - REPORTED_THREAT
+  - HYPOTHETICAL_DISCUSSION
+  - ROUTINE_CONVERSATION
+  - COERCION_OR_INTIMIDATION
+  - VIOLENCE_RELATED_DISCUSSION
+  - ESCAPE_RELATED_DISCUSSION
+  - DISTRESS_OR_EMERGENCY
+  - AMBIGUOUS
+  - OTHER
+

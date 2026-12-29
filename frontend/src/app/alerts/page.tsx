@@ -1,0 +1,231 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { Bell, Search } from "lucide-react";
+import { apiFetch, getStoredToken, WS_BASE } from "@/lib/api";
+import { formatDateTime, formatDuration } from "@/lib/format";
+import { PriorityBadge, StatusBadge } from "@/components/Badges";
+import type { AlertItem } from "@/types";
+
+const ALERT_STATUSES = ["", "NEW", "ACKNOWLEDGED", "UNDER_REVIEW", "ESCALATED", "RESOLVED", "FALSE_POSITIVE"];
+const PRIORITIES = ["", "CRITICAL", "HIGH", "MEDIUM", "LOW"];
+
+export default function AlertsPage() {
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [selected, setSelected] = useState<AlertItem | null>(null);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const [remarks, setRemarks] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (statusFilter) params.set("status", statusFilter);
+    if (priorityFilter) params.set("priority", priorityFilter);
+    if (search) params.set("search", search);
+    const list = await apiFetch<AlertItem[]>(`/alerts?${params.toString()}`);
+    setAlerts(list);
+    if (selected) {
+      const updated = list.find((a) => a.id === selected.id);
+      if (updated) setSelected(updated);
+    } else if (list.length > 0) {
+      setSelected(list[0]);
+      setRemarks(list[0].officer_remarks || "");
+    }
+  }, [statusFilter, priorityFilter, search, selected]);
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter, priorityFilter, search]);
+
+  useEffect(() => {
+    const token = getStoredToken();
+    if (!token) return;
+    const ws = new WebSocket(`${WS_BASE}/ws/alerts?token=${encodeURIComponent(token)}`);
+    ws.onmessage = () => {
+      load();
+    };
+    return () => ws.close();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function applyAction(newStatus: string) {
+    if (!selected) return;
+    setSaving(true);
+    try {
+      const updated = await apiFetch<AlertItem>(`/alerts/${selected.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: newStatus, officer_remarks: remarks }),
+      });
+      setSelected(updated);
+      setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="border-b border-canvas-border pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-secondary">
+            Module 4 · Real-Time Notification &amp; Triage
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink mt-1">
+            Alert Management
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-ink-tertiary" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search alerts…"
+              className="pl-8 pr-3 py-1.5 bg-white border border-canvas-border rounded-sm text-[13px] w-48 focus:outline-none focus:border-obsidian"
+            />
+          </div>
+          <select
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+            className="px-2.5 py-1.5 bg-white border border-canvas-border rounded-sm text-[13px]"
+          >
+            {PRIORITIES.map((p) => (
+              <option key={p} value={p}>{p || "All Priorities"}</option>
+            ))}
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-2.5 py-1.5 bg-white border border-canvas-border rounded-sm text-[13px]"
+          >
+            {ALERT_STATUSES.map((s) => (
+              <option key={s} value={s}>{s ? s.replace(/_/g, " ") : "All Statuses"}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="grid lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-5 bg-white border border-canvas-border rounded-sm divide-y divide-canvas-border max-h-[680px] overflow-y-auto">
+          {alerts.length === 0 ? (
+            <div className="p-8 text-center text-sm text-ink-tertiary">No matching alerts found.</div>
+          ) : (
+            alerts.map((a) => {
+              const active = selected?.id === a.id;
+              return (
+                <button
+                  key={a.id}
+                  onClick={() => {
+                    setSelected(a);
+                    setRemarks(a.officer_remarks || "");
+                  }}
+                  className={`w-full text-left px-4 py-3.5 transition-colors ${active ? "bg-[#FAF6E6] border-l-2 border-l-[#4A5D3F]" : "hover:bg-[#FAF6E6]/40"}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <PriorityBadge priority={a.priority} />
+                      <span className={`font-mono text-[11px] ${active ? "text-[#36462E] font-medium" : "text-ink-secondary"}`}>{a.alert_code}</span>
+                    </div>
+                    <StatusBadge status={a.status} />
+                  </div>
+                  <div className={`text-[13px] font-medium mt-1.5 ${active ? "text-[#36462E] font-semibold" : "text-ink"}`}>
+                    {a.summary}
+                  </div>
+                  <div className="text-[11.5px] mt-0.5 line-clamp-1 text-ink-secondary">
+                    “{a.excerpt}”
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        <div className="lg:col-span-7">
+          {!selected ? (
+            <div className="bg-white border border-canvas-border rounded-sm p-12 text-center text-sm text-ink-secondary">
+              Select an alert to review details and record officer remarks.
+            </div>
+          ) : (
+            <div className="bg-white border border-canvas-border rounded-sm p-5 space-y-5">
+              <div className="flex items-start justify-between gap-3 flex-wrap border-b border-canvas-border pb-4">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Bell className="w-4 h-4 text-amberx" />
+                    <span className="font-mono text-[12px] text-ink-secondary">{selected.alert_code}</span>
+                    <PriorityBadge priority={selected.priority} />
+                    <StatusBadge status={selected.status} />
+                  </div>
+                  <h2 className="text-lg font-semibold text-ink mt-1.5">{selected.summary}</h2>
+                  <div className="text-[12px] text-ink-secondary mt-1">
+                    {selected.category_name} · Timestamp {formatDuration(selected.timestamp_sec)} · Created {formatDateTime(selected.created_at)}
+                  </div>
+                </div>
+                {selected.recording_id && (
+                  <Link
+                    href={`/recordings?id=${selected.recording_id}`}
+                    className="px-3 py-1.5 text-[12px] font-medium bg-canvas border border-canvas-border hover:border-obsidian rounded-sm"
+                  >
+                    Open Recording
+                  </Link>
+                )}
+              </div>
+
+              <div>
+                <div className="text-[11px] uppercase tracking-wider font-semibold text-ink-secondary mb-1.5">
+                  Flagged Transcript Excerpt
+                </div>
+                <blockquote className="p-3.5 bg-canvas border-l-2 border-critical text-[13.5px] leading-relaxed text-ink">
+                  “{selected.excerpt}”
+                </blockquote>
+              </div>
+
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-semibold text-ink-secondary mb-1.5">
+                  Officer Remarks &amp; Verification Notes
+                </label>
+                <textarea
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  rows={3}
+                  className="w-full px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-sm focus:outline-none focus:border-obsidian"
+                  placeholder="Document verification findings before escalating, resolving, or marking false positive…"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button disabled={saving} onClick={() => applyAction("ACKNOWLEDGED")} className="px-3 py-1.5 text-[12.5px] font-medium bg-obsidian text-white rounded-sm hover:bg-obsidian-soft">Acknowledge</button>
+                <button disabled={saving} onClick={() => applyAction("UNDER_REVIEW")} className="px-3 py-1.5 text-[12.5px] font-medium bg-canvas border border-canvas-border hover:border-obsidian rounded-sm">Mark Under Review</button>
+                <button disabled={saving} onClick={() => applyAction("ESCALATED")} className="px-3 py-1.5 text-[12.5px] font-medium bg-amberx text-obsidian rounded-sm">Escalate</button>
+                <button disabled={saving} onClick={() => applyAction("RESOLVED")} className="px-3 py-1.5 text-[12.5px] font-medium bg-success text-white rounded-sm">Resolve</button>
+                <button disabled={saving} onClick={() => applyAction("FALSE_POSITIVE")} className="px-3 py-1.5 text-[12.5px] font-medium bg-critical-soft border border-critical/30 text-critical-dark rounded-sm">Mark False Positive</button>
+              </div>
+
+              <div className="pt-4 border-t border-canvas-border">
+                <div className="text-[11px] uppercase tracking-wider font-semibold text-ink-secondary mb-2.5">
+                  Review History
+                </div>
+                <div className="space-y-2">
+                  {selected.history.map((h, i) => (
+                    <div key={i} className="text-[12px] flex items-start justify-between gap-3 py-1.5 border-b border-canvas-border/60 last:border-0">
+                      <div>
+                        <span className="font-mono font-medium text-ink">{h.action}</span>
+                        <span className="text-ink-secondary"> — {h.note}</span>
+                        <div className="text-[11px] text-ink-tertiary">{h.actor}</div>
+                      </div>
+                      <span className="text-[11px] text-ink-tertiary whitespace-nowrap">{formatDateTime(h.timestamp)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+

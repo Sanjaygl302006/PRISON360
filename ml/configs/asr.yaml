@@ -1,0 +1,18 @@
+# ASR Configuration (Pretrained Evaluation & Future LoRA Fine-Tuning)
+task: asr
+model:
+  provider: faster_whisper
+  pretrained_model: small
+  device: auto
+  compute_type: int8
+preprocessing:
+  sample_rate_hz: 16000
+  channels: 1
+  normalize_peak: false
+training:
+  strategy: lora_peft_only
+  batch_size: 2
+  gradient_accumulation_steps: 8
+  fp16: true
+  note: "Do not train Whisper from scratch on 6 GB VRAM. Evaluate baseline WER/CER first."
+
