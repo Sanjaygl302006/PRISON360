@@ -164,11 +164,20 @@ class FasterWhisperAdapter(BaseASRAdapter):
 
         model_ref = self._resolve_local_model_path()
         logger.info("loading_whisper_model", model_size=model_ref, device=self.device)
-        self._model = WhisperModel(
-            model_ref,
-            device=self.device,
-            compute_type=self.compute_type,
-        )
+        try:
+            self._model = WhisperModel(
+                model_ref,
+                device=self.device,
+                compute_type=self.compute_type,
+            )
+        except Exception as exc:
+            if self.device != "cpu" or self.compute_type != "int8":
+                logger.warning("whisper_gpu_fallback_to_cpu", error=str(exc), original_device=self.device)
+                self.device = "cpu"
+                self.compute_type = "int8"
+                self._model = WhisperModel(model_ref, device="cpu", compute_type="int8")
+            else:
+                raise
         return self._model
 
     def _prepare_16k_mono_wav(self, audio_path: Path) -> Optional[Path]:
@@ -304,6 +313,32 @@ class FasterWhisperAdapter(BaseASRAdapter):
                         translated_text=None,
                     )
                 )
+
+            # Retry once with vad_filter=False if VAD stripped quiet speech on audio >= 0.5s
+            if not segments and decoded_dur >= 0.5 and kwargs.get("vad_filter", True):
+                retry_kwargs = dict(kwargs)
+                retry_kwargs["vad_filter"] = False
+                retry_kwargs.pop("vad_parameters", None)
+                retry_iter, retry_info = model.transcribe(str(target_path), **retry_kwargs)
+                for seg in retry_iter:
+                    txt = (seg.text or "").strip()
+                    if not txt or len(txt) < 2:
+                        continue
+                    if getattr(seg, "no_speech_prob", 0.0) > max_nsp or getattr(seg, "avg_logprob", 0.0) < min_logprob:
+                        continue
+                    segments.append(
+                        ASRSegment(
+                            start_time_sec=round(float(seg.start), 2),
+                            end_time_sec=round(float(seg.end), 2),
+                            text=txt,
+                            confidence=0.65,
+                            detected_language=getattr(retry_info, "language", detected_lang) or detected_lang,
+                            speaker_label="Speaker 1",
+                            speaker_uncertainty=True,
+                            text_mode="ORIGINAL",
+                            translated_text=None,
+                        )
+                    )
             # Assign lightweight anonymous speaker-turn heuristic (always speaker_uncertainty=True)
             if segments and wav_path is not None:
                 from app.services.diarization_adapter import get_diarization_adapter

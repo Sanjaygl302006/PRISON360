@@ -7,24 +7,34 @@ import {
   Activity,
   BarChart3,
   Bell,
+  Bot,
+  Building2,
   CalendarCheck,
+  Camera,
   CheckCheck,
   ChevronRight,
   ClipboardCheck,
   ClipboardList,
+  CloudOff,
   Database,
+  Eye,
   FileAudio,
   FileText,
   FolderLock,
   LayoutDashboard,
+  Layers,
   LogOut,
   Menu,
+  Moon,
   Radio,
+  Scale,
   ScrollText,
   Settings,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
+  Sun,
   User,
   UserCheck,
   Users,
@@ -43,6 +53,7 @@ type NavGroup = "Visits & Duty" | "Operations" | "Intelligence" | "Governance";
 interface NavItem {
   href: string;
   label: string;
+
   icon: React.ElementType;
   group: NavGroup;
   roles?: string[];
@@ -65,7 +76,9 @@ const NAV_ITEMS: NavItem[] = [
   // Operations
   { href: "/", label: "Overview", icon: LayoutDashboard, group: "Operations", roles: ["SUPER_ADMIN", "ADMIN", "PRISON_ADMIN", "RECORDS_OFFICER", "MONITORING_OFFICER", "CASE_OFFICER", "SUPERVISOR", "OFFICER", "AUDITOR", "ANNOTATOR"] },
   { href: "/live", label: "Live Monitoring", icon: Radio, group: "Operations", permission: "live:monitor" },
+  { href: "/cameras", label: "CCTV & Cameras", icon: Camera, group: "Operations", permission: "live:monitor" },
   { href: "/recordings", label: "Recorded Audio", icon: FileAudio, group: "Operations", permission: "recordings:view" },
+  { href: "/offline", label: "Offline Drafts", icon: CloudOff, group: "Operations", permission: "recordings:view" },
 
   // Visits & Duty Allotment (PR #1)
   { href: "/visits", label: "Visit Dashboard", icon: CalendarCheck, group: "Visits & Duty", roles: ["SUPER_ADMIN", "ADMIN"] },
@@ -75,6 +88,11 @@ const NAV_ITEMS: NavItem[] = [
 
   // Intelligence
   { href: "/intelligence", label: "AI Intelligence", icon: Sparkles, group: "Intelligence", roles: ["SUPER_ADMIN", "ADMIN", "PRISON_ADMIN", "MONITORING_OFFICER", "CASE_OFFICER", "SUPERVISOR", "OFFICER", "AUDITOR"] },
+  { href: "/intelligence/nlp", label: "NLP & Sentiment", icon: Sparkles, group: "Intelligence", permission: "recordings:view" },
+  { href: "/video-intelligence", label: "Video Intelligence", icon: Eye, group: "Intelligence", permission: "alerts:view" },
+  { href: "/unified-intelligence", label: "Unified A/V Intel", icon: Layers, group: "Intelligence", permission: "alerts:view" },
+  { href: "/assistant", label: "AI Assistant", icon: Bot, group: "Intelligence", permission: "alerts:view" },
+  { href: "/enterprise", label: "Enterprise Hub", icon: Layers, group: "Intelligence", permission: "recordings:view" },
   { href: "/alerts", label: "AI Alerts", icon: Bell, group: "Intelligence", permission: "alerts:view" },
   { href: "/incidents", label: "Case Management", icon: ShieldAlert, group: "Intelligence", permission: "incidents:view" },
   { href: "/transcripts", label: "Transcript Explorer", icon: FileText, group: "Intelligence", permission: "recordings:view" },
@@ -82,9 +100,14 @@ const NAV_ITEMS: NavItem[] = [
 
   // Governance
   { href: "/prisoners", label: "Prisoner Management", icon: Users, group: "Governance", permission: "prisoners:view" },
+  { href: "/participants", label: "External Participants", icon: UserCheck, group: "Governance", permission: "recordings:view" },
   { href: "/evidence", label: "Evidence Vault", icon: FolderLock, group: "Governance", permission: "evidence:view" },
+  { href: "/evidence/approvals", label: "Dual-Auth Approvals", icon: ShieldCheck, group: "Governance", permission: "evidence:view" },
   { href: "/reports", label: "Reports", icon: BarChart3, group: "Governance", permission: "reports:view" },
+  { href: "/state-command", label: "State Command", icon: Building2, group: "Governance", permission: "reports:view" },
+  { href: "/system-health", label: "System Health", icon: Activity, group: "Governance", permission: "prisons:manage" },
   { href: "/admin", label: "Administration", icon: Settings, group: "Governance", permission: "*" },
+  { href: "/admin/recovery", label: "Disaster Recovery", icon: Database, group: "Governance", permission: "*" },
   { href: "/audit-logs", label: "Audit Logs", icon: ScrollText, group: "Governance", permission: "audit:view" },
 ];
 
@@ -97,9 +120,14 @@ const KN_NAV_LABELS: Record<string, string> = {
   "Case Management": "ಪ್ರಕರಣ ನಿರ್ವಹಣೆ",
   "Transcript Explorer": "ಲಿಪಿ ಶೋಧಕ",
   "Prisoner Management": "ಕೈದಿ ನಿರ್ವಹಣೆ",
+  "External Participants": "ಬಾಹ್ಯ ಭಾಗವಹಿಸುವವರು",
   "Evidence Vault": "ಸಾಕ್ಷ್ಯ ಸಂಗ್ರಹ",
+  "Dual-Auth Approvals": "ದ್ವಿ-ಅಧಿಕಾರ ಅನುಮೋದನೆ",
   Reports: "ವರದಿಗಳು",
   Administration: "ಆಡಳಿತ",
+  "Disaster Recovery": "ವಿಪತ್ತು ಪುನಃಸ್ಥಾಪನೆ",
+  "NLP & Sentiment": "NLP ಮತ್ತು ಭಾವನೆ",
+  "Enterprise Hub": "ಎಂಟರ್‌ಪ್ರೈಸ್ ಕೇಂದ್ರ",
   "Audit Logs": "ಲೆಕ್ಕಪರಿಶೋಧನೆ",
   Operations: "ಕಾರ್ಯಾಚರಣೆ",
   "Visits & Duty": "ಭೇಟಿ ಮತ್ತು ಕರ್ತವ್ಯ",
@@ -146,6 +174,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (typeof window === "undefined") return "en";
     return window.localStorage.getItem("prison360_ui_lang") === "kn" ? "kn" : "en";
   });
+  const [darkMode, setDarkMode] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = window.localStorage.getItem("prison360_theme") === "dark";
+    setDarkMode(saved);
+    document.documentElement.classList.toggle("dark", saved);
+  }, []);
+
+  const toggleDarkMode = () => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("prison360_theme", next ? "dark" : "light");
+        document.documentElement.classList.toggle("dark", next);
+      }
+      return next;
+    });
+  };
 
   const toggleUiLang = () => {
     setUiLang((prev) => {
@@ -174,7 +221,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           audioCtxRef.current = new AudioCtx();
         }
         if (audioCtxRef.current && audioCtxRef.current.state === "suspended") {
-          audioCtxRef.current.resume().catch(() => {});
+          audioCtxRef.current.resume().catch(() => { });
         }
       } catch {
         // Ignore
@@ -202,7 +249,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         const ctx = audioCtxRef.current || new AudioCtx();
         audioCtxRef.current = ctx;
         if (ctx.state === "suspended") {
-          ctx.resume().catch(() => {});
+          ctx.resume().catch(() => { });
         }
         const beeps = priority === "CRITICAL" ? [0, 0.22] : [0];
         beeps.forEach((offset) => {
@@ -338,7 +385,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             icon: "/images/karnataka-emblem.png",
             badge: "/images/karnataka-emblem.png",
           })
-          .catch(() => {});
+          .catch(() => { });
       } else {
         new Notification(incoming.title, { body: incoming.message, icon: "/images/karnataka-emblem.png" });
       }
@@ -359,7 +406,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         .then((reg) => {
           swRegRef.current = reg;
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, []);
 
@@ -384,7 +431,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           if (newlyArrived.length > 0) triggerPopup(newlyArrived[0]);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [token, triggerPopup]);
 
   useEffect(() => {
@@ -453,7 +500,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (ws) ws.close();
     };
-  }, [token, user, loadNotifications]);
+  }, [token, user?.id, loadNotifications]);
 
   const userInitials = useMemo(() => {
     if (!user?.full_name) return "OP";
@@ -490,7 +537,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="min-h-screen bg-[#F6F5EF] flex items-center justify-center">
         <div className="flex items-center gap-2.5 text-sm text-[#153523] font-medium">
           <Activity className="w-4 h-4 animate-pulse" />
-          Loading PRISON360…
+          Loading Prison Voice Intelligence…
         </div>
       </div>
     );
@@ -516,20 +563,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const sidebarContent = (isMobile = false) => {
     const isNarrow = !isMobile && collapsed;
     return (
-      <div className="flex flex-col h-full bg-[#0B2E1E] text-white border-r border-[#14432D]">
+      <div className="flex flex-col h-full bg-gradient-to-b from-[#0A1931] via-[#0B2244] to-[#08152B] text-white border-r border-[#173056]">
         {/* Brand */}
-        <div className={`h-16 bg-[#072115] border-b border-[#14432D] flex items-center ${isNarrow ? "justify-center px-2" : "justify-between px-4"}`}>
+        <div className={`h-16 border-b border-white/10 flex items-center ${isNarrow ? "justify-center px-2" : "justify-between px-4"}`}>
           <Link href="/" className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 bg-[#12422B] border border-[#D4A037]/50 flex items-center justify-center rounded-lg shrink-0">
-              <Shield className="w-4 h-4 text-[#D4A037]" />
+            <div className="w-9 h-9 bg-[#1D4ED8]/25 border border-[#60A5FA]/40 flex items-center justify-center rounded-xl shrink-0">
+              <Scale className="w-4 h-4 text-[#60A5FA]" />
             </div>
             {!isNarrow && (
               <div className="min-w-0">
-                <div className="font-display text-[15px] font-bold tracking-tight text-white leading-none">
-                  PRISON<span className="text-[#D4A037]">360</span>
+                <div className="font-display text-[14px] font-bold tracking-tight text-white leading-none">
+                  Prison Voice <span className="text-[#60A5FA]">AI</span>
                 </div>
-                <div className="text-[9px] uppercase tracking-[0.14em] text-white/65 mt-1 truncate">
-                  Voice Intelligence
+                <div className="text-[10px] text-slate-300 mt-1 truncate">
+                  Video &amp; Threat Detection
                 </div>
               </div>
             )}
@@ -570,13 +617,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         aria-current={isActive ? "page" : undefined}
                         onClick={() => setMobileOpen(false)}
                         title={isNarrow ? displayLabel : undefined}
-                        className={`flex items-center ${isNarrow ? "justify-center px-2" : "gap-2.5 px-3"} py-2 text-[13px] rounded-lg transition-colors ${
-                          isActive
-                            ? "bg-[#138A50] text-white font-semibold shadow-sm border-l-2 border-[#D4A037]"
-                            : "text-white/80 hover:bg-[#12422B] hover:text-white"
-                        }`}
+                        className={`flex items-center ${isNarrow ? "justify-center px-2" : "gap-2.5 px-3"} py-2 text-[13px] rounded-lg transition-colors ${isActive
+                            ? "bg-gradient-to-r from-[#1D4ED8] to-[#2563EB] text-white font-semibold shadow-md"
+                            : "text-slate-300 hover:bg-white/10 hover:text-white"
+                          }`}
                       >
-                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-[#D4A037]" : "text-white/65"}`} />
+                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-white" : "text-slate-400"}`} />
                         {!isNarrow && <span className="truncate">{displayLabel}</span>}
                       </Link>
                     );
@@ -588,9 +634,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         {/* Session Footer */}
-        <div className="border-t border-[#14432D]">
+        <div className="border-t border-white/10">
           {!isNarrow && (
-            <div className="px-4 py-2 text-[10.5px] text-center font-medium text-[#D4A037] tracking-wide bg-[#072115] border-b border-[#14432D]">
+            <div className="mx-3 mt-3 mb-2 px-3 py-1.5 rounded-lg text-[10.5px] text-center font-medium text-[#86EFAC] tracking-wide bg-[#064E32]/70 border border-[#34D399]/30">
               Secure • Monitor • Ensure
             </div>
           )}
@@ -651,33 +697,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Main Content */}
       <div className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${collapsed ? "lg:pl-[64px]" : "lg:pl-[238px]"}`}>
         {/* Top institutional header bar */}
-        <header className="h-16 bg-[#064E32] text-white border-b border-[#14432D] sticky top-0 z-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+        <header className="h-14 bg-white text-ink border-b border-canvas-border sticky top-0 z-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-1.5 text-white/80 hover:text-white border border-white/20 rounded-md"
+              className="lg:hidden p-1.5 text-ink-secondary hover:text-ink border border-canvas-border rounded-md"
               aria-label="Open navigation"
             >
               <Menu className="w-4 h-4" />
             </button>
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[12.5px] min-w-0 truncate">
-              <span className="text-[#D4A037] font-semibold hidden sm:inline">PRISON360</span>
+              <span className="text-[#1D4ED8] font-semibold hidden sm:inline">Prison Voice AI</span>
               {crumbs.map((c, idx) => (
                 <React.Fragment key={`${c}-${idx}`}>
-                  <ChevronRight className="w-3.5 h-3.5 text-white/50 shrink-0 hidden sm:inline" />
-                  <span className={idx === crumbs.length - 1 ? "font-semibold text-white truncate" : "text-white/75 truncate"}>
+                  <ChevronRight className="w-3.5 h-3.5 text-ink-tertiary shrink-0 hidden sm:inline" />
+                  <span className={idx === crumbs.length - 1 ? "font-semibold text-ink truncate" : "text-ink-secondary truncate"}>
                     {c}
                   </span>
                 </React.Fragment>
               ))}
             </nav>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+              className="p-1.5 rounded-full border border-canvas-border bg-canvas-subtle text-ink-secondary hover:text-ink"
+            >
+              {darkMode ? <Sun className="w-3.5 h-3.5 text-[#D97706]" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
             <button
               type="button"
               onClick={toggleUiLang}
               title="Switch interface language (English / ಕನ್ನಡ)"
-              className="px-2.5 py-1 text-[11.5px] font-medium rounded-md border border-white/25 bg-[#0B2E1E] text-white hover:border-[#D4A037]"
+              className="px-3 py-1 text-[11.5px] font-medium rounded-full border border-canvas-border bg-canvas-subtle text-ink hover:border-[#1D4ED8]"
             >
               {uiLang === "kn" ? "ಕನ್ನಡ | EN" : "EN | ಕನ್ನಡ"}
             </button>
@@ -686,16 +741,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   href="/alerts"
                   title={`Alerts stream: ${wsStatus}`}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] rounded-md border border-white/25 bg-[#0B2E1E] text-white hover:border-[#D4A037]"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11.5px] rounded-full border border-canvas-border bg-canvas-subtle text-ink hover:border-[#1D4ED8]"
                 >
                   <span
-                    className={`w-2 h-2 rounded-full ${
-                      wsStatus === "CONNECTED" ? "bg-[#4ADE80]" : wsStatus === "RECONNECTING" ? "bg-[#FBBF24] animate-pulse" : "bg-[#F87171]"
-                    }`}
+                    className={`w-2 h-2 rounded-full ${wsStatus === "CONNECTED" ? "bg-[#22C55E]" : wsStatus === "RECONNECTING" ? "bg-[#FBBF24] animate-pulse" : "bg-[#EF4444]"
+                      }`}
                   />
-                  <Bell className="w-3.5 h-3.5 text-[#D4A037]" />
+                  <Bell className="w-3.5 h-3.5 text-[#1D4ED8]" />
                   {unreadAlertCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-[#B91C1C] text-white text-[10px] font-bold tabular-nums">
+                    <span className="px-1.5 py-0.2 rounded-full bg-[#DC2626] text-white text-[10px] font-bold tabular-nums">
                       {unreadAlertCount}
                     </span>
                   )}
@@ -705,22 +759,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={toggleSoundMute}
                   title={soundMuted ? "Unmute alert sound" : "Mute alert sound"}
                   aria-label={soundMuted ? "Unmute alert sound" : "Mute alert sound"}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] rounded-md border border-white/25 bg-[#0B2E1E] text-white hover:border-[#D4A037]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11.5px] rounded-full border border-canvas-border bg-canvas-subtle text-ink hover:border-[#1D4ED8]"
                 >
-                  {soundMuted ? <VolumeX className="w-3.5 h-3.5 text-[#FCA5A5]" /> : <Volume2 className="w-3.5 h-3.5 text-[#86EFAC]" />}
+                  {soundMuted ? <VolumeX className="w-3.5 h-3.5 text-[#DC2626]" /> : <Volume2 className="w-3.5 h-3.5 text-[#1D4ED8]" />}
                   <span className="hidden md:inline">{soundMuted ? "Muted" : "Sound On"}</span>
                 </button>
               </>
             )}
             <span
               title={user.full_name}
-              className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#138A50] border border-[#D4A037]/60 text-[11px] font-bold text-white"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#138A50] text-[11px] font-bold text-white shadow-sm"
             >
               {userInitials}
-            </span>
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-[11.5px] px-2.5 py-1 rounded-md bg-[#7F1D1D]/90 border border-[#FCA5A5]/40 text-white font-medium">
-              <ShieldAlert className="w-3.5 h-3.5 text-[#FDE68A]" />
-              Human Verification Required
             </span>
           </div>
         </header>

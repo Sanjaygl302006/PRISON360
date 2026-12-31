@@ -1,7 +1,7 @@
 {
-  "name": "PRISON360 — Karnataka Prisons",
-  "short_name": "PRISON360",
-  "description": "Karnataka Prison Visit & Constable Allotment System",
+  "name": "Prison Voice & Video Intelligence",
+  "short_name": "Prison Voice AI",
+  "description": "AI-Powered Prison Voice & Video Intelligence & Real-Time Threat Detection Platform",
   "start_url": "/login",
   "display": "standalone",
   "background_color": "#0F2619",

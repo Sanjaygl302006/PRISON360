@@ -8,7 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { formatBytes, formatDateTime, formatDuration } from "@/lib/format";
 import { StatusBadge } from "@/components/Badges";
 import { EmptyState } from "@/components/EmptyState";
-import type { EvidenceDetail, EvidenceItem, Recording } from "@/types";
+import type { EvidenceDetail, EvidenceItem, EvidenceLedgerEventItem, EvidenceLedgerHealth, Recording } from "@/types";
 
 export default function EvidencePage() {
   const { user } = useAuth();
@@ -34,6 +34,9 @@ export default function EvidencePage() {
   // Legacy recordings integrity table
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [verifiedMap, setVerifiedMap] = useState<Record<string, string>>({});
+  const [ledgerHealth, setLedgerHealth] = useState<EvidenceLedgerHealth | null>(null);
+  const [ledgerEvents, setLedgerEvents] = useState<EvidenceLedgerEventItem[]>([]);
+  const [verifyOutcome, setVerifyOutcome] = useState<string>("");
 
   const loadEvidence = useCallback(async () => {
     setLoading(true);
@@ -54,13 +57,19 @@ export default function EvidencePage() {
   useEffect(() => {
     loadEvidence();
     apiFetch<Recording[]>("/recordings").then(setRecordings).catch(() => {});
+    apiFetch<EvidenceLedgerHealth>("/admin/evidence-ledger/health").then(setLedgerHealth).catch(() => {});
   }, [loadEvidence]);
 
   async function selectItem(id: string) {
     setNotice("");
+    setVerifyOutcome("");
     try {
-      const detail = await apiFetch<EvidenceDetail>(`/evidence/${id}`);
+      const [detail, led] = await Promise.all([
+        apiFetch<EvidenceDetail>(`/evidence/${id}`),
+        apiFetch<EvidenceLedgerEventItem[]>(`/evidence/${id}/ledger`).catch(() => []),
+      ]);
       setSelectedEv(detail);
+      setLedgerEvents(Array.isArray(led) ? led : []);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Unable to load evidence details.");
     }
@@ -105,8 +114,10 @@ export default function EvidencePage() {
   async function verifyEvidence(ev: EvidenceItem) {
     setNotice("");
     try {
-      const res = await apiFetch<{ verified: boolean; checked_at: string; note: string }>(`/evidence/${ev.id}/verify`);
-      setNotice(res.verified ? `SHA-256 verified (${formatDateTime(res.checked_at)}). ${res.note}` : "Checksum mismatch detected!");
+      const res = await apiFetch<{ verified: boolean; outcome?: string; checked_at: string; note: string }>(`/evidence/${ev.id}/verify`);
+      setVerifyOutcome(res.outcome || (res.verified ? "VERIFIED" : "HASH_MISMATCH"));
+      setNotice(res.verified ? `SHA-256 & Ledger verified (${formatDateTime(res.checked_at)}).` : `Verification warning: ${res.outcome || "FAILED"}`);
+      apiFetch<EvidenceLedgerHealth>("/admin/evidence-ledger/health").then(setLedgerHealth).catch(() => {});
       await selectItem(ev.id);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Verification failed.");
@@ -175,6 +186,13 @@ export default function EvidencePage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/evidence/approvals"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Approval Centre
+          </Link>
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-ink-tertiary" />
             <input
@@ -213,6 +231,38 @@ export default function EvidencePage() {
           )}
         </div>
       </div>
+
+      {/* Evidence Integrity Dashboard */}
+      {ledgerHealth && (
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+          <div className="bg-white border border-canvas-border rounded-sm p-3">
+            <div className="text-[10.5px] uppercase text-ink-tertiary font-semibold">Total Evidence</div>
+            <div className="text-lg font-bold text-ink mt-0.5 tabular-nums">{ledgerHealth.total_evidence}</div>
+          </div>
+          <div className="bg-white border border-canvas-border rounded-sm p-3">
+            <div className="text-[10.5px] uppercase text-ink-tertiary font-semibold">Verified</div>
+            <div className="text-lg font-bold text-[#064E32] mt-0.5 tabular-nums">{ledgerHealth.verified_evidence}</div>
+          </div>
+          <div className="bg-white border border-canvas-border rounded-sm p-3">
+            <div className="text-[10.5px] uppercase text-ink-tertiary font-semibold">Failed</div>
+            <div className="text-lg font-bold text-critical mt-0.5 tabular-nums">{ledgerHealth.failed_verification}</div>
+          </div>
+          <div className="bg-white border border-canvas-border rounded-sm p-3">
+            <div className="text-[10.5px] uppercase text-ink-tertiary font-semibold">Incomplete</div>
+            <div className="text-lg font-bold text-[#92400E] mt-0.5 tabular-nums">{ledgerHealth.incomplete_verification}</div>
+          </div>
+          <div className="bg-white border border-canvas-border rounded-sm p-3">
+            <div className="text-[10.5px] uppercase text-ink-tertiary font-semibold">Chain Health</div>
+            <div className={`text-sm font-bold mt-1 ${ledgerHealth.chain_valid ? "text-[#064E32]" : "text-critical"}`}>
+              {ledgerHealth.chain_valid ? `VALID (${ledgerHealth.total_events} ev)` : "CHAIN BROKEN"}
+            </div>
+          </div>
+          <div className="bg-white border border-canvas-border rounded-sm p-3">
+            <div className="text-[10.5px] uppercase text-ink-tertiary font-semibold">Pending Transfers</div>
+            <div className="text-lg font-bold text-ink mt-0.5 tabular-nums">{ledgerHealth.pending_custody_transfers}</div>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div className="p-3 bg-[#ECFDF3] border border-[#CBEAD7] text-[#064E32] text-[12.5px] rounded-sm">
@@ -340,7 +390,30 @@ export default function EvidencePage() {
               </div>
               <div className="text-[11.5px] font-mono bg-canvas-subtle p-2.5 rounded-sm break-all">
                 SHA-256: {selectedEv.sha256_checksum}
+                {verifyOutcome && (
+                  <span className="ml-2 px-1.5 py-0.5 bg-white border border-canvas-border rounded-sm font-semibold">
+                    {verifyOutcome}
+                  </span>
+                )}
               </div>
+              {ledgerEvents.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary mb-2">
+                    Cryptographic Ledger Timeline ({ledgerEvents.length})
+                  </div>
+                  <div className="space-y-1.5 max-h-[200px] overflow-y-auto">
+                    {ledgerEvents.map((le) => (
+                      <div key={le.id} className="p-2 bg-[#F7F9F7] border border-canvas-border rounded-sm text-[11px] font-mono">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#064E32]">#{le.sequence_number} {le.event_type}</span>
+                          <span className="text-ink-tertiary">{formatDateTime(le.created_at)}</span>
+                        </div>
+                        <div className="text-ink-tertiary truncate">hash: {le.current_event_hash}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary mb-2">
                   Chain of Custody ({selectedEv.custody_events.length})

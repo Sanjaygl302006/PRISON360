@@ -15,16 +15,16 @@ from typing import Tuple
 
 from app.core.config import get_settings
 
-ALLOWED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac"}
+ALLOWED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac", ".mp4", ".mov", ".mkv", ".avi"}
 ALLOWED_EVIDENCE_EXTENSIONS = ALLOWED_AUDIO_EXTENSIONS | {".pdf", ".txt", ".json", ".csv", ".png", ".jpg", ".jpeg"}
 
 
 def validate_audio_signature(data: bytes, ext: str) -> bool:
-    """Validate audio file magic-byte signatures against the declared extension."""
+    """Validate audio/video file magic-byte signatures against the declared extension."""
     if not data or len(data) < 4:
         return False
     ext = ext.lower()
-    if ext == ".wav":
+    if ext in {".wav", ".avi"}:
         return data[:4] == b"RIFF"
     if ext == ".mp3":
         return data[:3] == b"ID3" or (data[0] == 0xFF and (data[1] & 0xE0) == 0xE0)
@@ -32,9 +32,9 @@ def validate_audio_signature(data: bytes, ext: str) -> bool:
         return data[:4] == b"OggS"
     if ext == ".flac":
         return data[:4] == b"fLaC"
-    if ext == ".webm":
+    if ext in {".webm", ".mkv"}:
         return data[:4] == b"\x1a\x45\xdf\xa3"
-    if ext == ".m4a":
+    if ext in {".m4a", ".mp4", ".mov"}:
         return len(data) >= 8 and data[4:8] == b"ftyp"
     return False
 

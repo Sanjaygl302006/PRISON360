@@ -1,4 +1,4 @@
-# PRISON360 — Protected Local Development & Production Ignore Rules
+# Protected Local Development & Production Ignore Rules
 .env
 .env.local
 .env.*.local
@@ -30,6 +30,10 @@ backend/models/
 *.m4a
 *.flac
 *.ogg
+*.mp4
+*.mov
+*.mkv
+*.avi
 
 # Node / Next.js
 node_modules/

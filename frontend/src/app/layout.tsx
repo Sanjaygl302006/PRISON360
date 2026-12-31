@@ -4,9 +4,9 @@ import { AuthProvider } from "@/lib/auth";
 import { AppShell } from "@/components/AppShell";
 
 export const metadata: Metadata = {
-  title: "PRISON360 — Karnataka Prisons",
+  title: "Prison Voice & Video Intelligence — PS 7",
   description:
-    "Karnataka Prison Visit & Constable Allotment Platform.",
+    "AI-Powered Prison Voice & Video Intelligence & Real-Time Threat Detection Platform.",
   manifest: "/manifest.json",
 };
 

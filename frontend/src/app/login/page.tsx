@@ -17,6 +17,9 @@ export default function LoginPage() {
   const { user, login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mfaStep, setMfaStep] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -31,10 +34,21 @@ export default function LoginPage() {
     setError("");
     setSubmitting(true);
     try {
-      const loggedIn = await login(email.trim(), password);
+      const loggedIn = await login(
+        email.trim(),
+        password,
+        mfaStep ? otpCode.trim() : undefined,
+        mfaStep ? recoveryCode.trim() : undefined
+      );
       router.replace(landingPathForRole(loggedIn.role?.code));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid login ID or password.");
+      const msg = err instanceof Error ? err.message : "Invalid login ID or password.";
+      if (msg.toLowerCase().includes("mfa verification code required")) {
+        setMfaStep(true);
+        setError("Enter your 6-digit authenticator code or a single-use recovery code.");
+      } else {
+        setError(msg);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -42,27 +56,27 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen grid lg:grid-cols-12 bg-[#F6F5EF] text-ink">
-      {/* Left Karnataka Prisons Brand Column */}
+      {/* Left Prisons Brand Column */}
       <div className="lg:col-span-5 bg-[#0F2619] text-white p-8 sm:p-12 flex flex-col justify-between relative overflow-hidden">
         <div>
           <div className="flex items-center gap-3">
             <img
               src="/images/karnataka-emblem.png"
-              alt="Government of Karnataka"
+              alt="Department of Prisons"
               className="w-12 h-10 object-contain"
             />
             <div>
-              <div className="text-[13px] font-semibold">Government of Karnataka</div>
+              <div className="text-[13px] font-semibold">Correctional Services</div>
               <div className="text-[11px] text-[#B7C9BD]">Home Department – Prisons</div>
             </div>
           </div>
 
           <div className="mt-12">
-            <div className="font-display text-3xl font-extrabold tracking-tight">
-              PRISON<span className="text-[#E5B84B]">360</span>
+            <div className="font-display text-2xl font-extrabold tracking-tight leading-tight">
+              Prison <span className="text-[#E5B84B]">Voice &amp; Video Intelligence</span>
             </div>
             <p className="mt-2 text-[14px] text-[#C8D8CE]">
-              Prison Visit &amp; Constable Allotment System
+              AI-Powered Real-Time Threat Detection Platform (PS 7)
             </p>
           </div>
 
@@ -77,7 +91,7 @@ export default function LoginPage() {
         </div>
 
         <div className="mt-10 pt-4 border-t border-[#214531] text-center">
-          <div className="font-display text-sm font-bold">Karnataka Prisons</div>
+          <div className="font-display text-sm font-bold">Prison Administration</div>
           <div className="text-[11px] text-[#9BB2A2]">Security | Reform | Rehabilitation</div>
         </div>
       </div>
@@ -131,6 +145,33 @@ export default function LoginPage() {
                     placeholder="Enter password"
                   />
                 </div>
+
+                {mfaStep && (
+                  <div className="p-3 bg-[#F7F9F7] border border-[#DCE5DF] rounded-sm space-y-3">
+                    <div>
+                      <label htmlFor="login-otp" className="block text-[12px] font-medium text-[#064E32] mb-1">Authenticator 6-Digit Code</label>
+                      <input
+                        id="login-otp"
+                        name="otpCode"
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value)}
+                        placeholder="123456"
+                        className="w-full px-3 py-2 bg-white border border-canvas-border rounded-sm text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="login-recovery" className="block text-[11.5px] font-medium text-ink-secondary mb-1">Or Single-Use Recovery Code</label>
+                      <input
+                        id="login-recovery"
+                        name="recoveryCode"
+                        value={recoveryCode}
+                        onChange={(e) => setRecoveryCode(e.target.value)}
+                        placeholder="XXXX-XXXX-XXXX"
+                        className="w-full px-3 py-2 bg-white border border-canvas-border rounded-sm text-sm font-mono"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <button
                   type="submit"

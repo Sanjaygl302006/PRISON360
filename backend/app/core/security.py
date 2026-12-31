@@ -68,9 +68,9 @@ def get_current_user(
     token_query: Optional[str] = Query(default=None, alias="token"),
     db: Session = Depends(get_db),
 ):
-    from app.models.entities import User
+    from app.models.entities import User, UserSession
 
-    raw_token = token or token_query
+    raw_token = token or token_query or request.cookies.get("prison360_access_token")
     if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -82,6 +82,28 @@ def get_current_user(
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed token.")
+
+    sid = payload.get("sid")
+    if sid:
+        sess = db.query(UserSession).filter(UserSession.id == sid, UserSession.user_id == user_id).first()
+        if not sess or sess.status != "ACTIVE":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session has been revoked or expired. Please sign in again.",
+            )
+        now = datetime.now(timezone.utc)
+        exp = sess.expires_at if sess.expires_at.tzinfo else sess.expires_at.replace(tzinfo=timezone.utc)
+        last_act = sess.last_activity_at if sess.last_activity_at.tzinfo else sess.last_activity_at.replace(tzinfo=timezone.utc)
+        idle_limit = timedelta(minutes=get_settings().session_idle_timeout_minutes)
+        if exp < now or (now - last_act) > idle_limit:
+            sess.status = "EXPIRED"
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session expired due to inactivity. Please sign in again.",
+            )
+        sess.last_activity_at = now
+        db.flush()
 
     user = db.query(User).filter(User.id == user_id).first()
     if not user or not user.is_active:

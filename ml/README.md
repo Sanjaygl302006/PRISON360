@@ -1,4 +1,4 @@
-# PRISON360 ML Platform
+# Isolated ML Training Platform
 
 Modular, reproducible, privacy-first ML workspace for dataset management, audio preprocessing, training, evaluation, and model registry.
 
@@ -7,10 +7,10 @@ Modular, reproducible, privacy-first ML workspace for dataset management, audio 
 ## Setup Dedicated ML Environment (Does NOT touch backend env)
 
 ```powershell
-cd D:\PRISON360\ml
+cd <repo-root>\ml
 python -m venv .venv-ml
 .\.venv-ml\Scripts\Activate.ps1
-# Install CUDA-enabled PyTorch matching your driver (RTX 3050 6GB):
+# Install CUDA-enabled PyTorch matching your driver (e.g. RTX 3050 6GB):
 # Visit https://pytorch.org/get-started/locally/
 pip install -r requirements\training.txt
 python scripts\environment_check.py
@@ -19,14 +19,14 @@ python scripts\environment_check.py
 ## External Storage Paths (Optional)
 
 ```powershell
-$env:PRISON360_ML_DATA_ROOT = "D:\PRISON360_ML_DATA"
-$env:PRISON360_ML_MODEL_ROOT = "D:\PRISON360_ML_MODELS"
+$env:PRISON360_ML_DATA_ROOT = "D:\ML_DATA"
+$env:PRISON360_ML_MODEL_ROOT = "D:\ML_MODELS"
 ```
 
 ## Run ML Platform Tests
 
 ```powershell
-cd D:\PRISON360\ml
+cd <repo-root>\ml
 $env:PYTHONPATH = "src"
 python -m pytest -v
 ```
@@ -42,8 +42,7 @@ python -m pytest -v
 Example LoRA training with `train_indicvoices_asr.py`:
 
 ```powershell
-$env:PYTHONPATH = "c:\Users\Sanjay G L\Music\PRISON360\ml\src"
+$env:PYTHONPATH = "ml\src"
 .\ml\.venv-ml\Scripts\python.exe ml\scripts\train_indicvoices_asr.py --dataset ai4bharat/IndicVoices --languages assamese bengali bodo
 .\ml\.venv-ml\Scripts\python.exe ml\scripts\train_indicvoices_asr.py --dataset ai4bharat/Kathbath --languages kannada hindi tamil
 ```
-

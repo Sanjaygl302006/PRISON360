@@ -20,7 +20,7 @@ const TABS = [
 ];
 
 export default function AdminPage() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const isAdmin = hasPermission("*");
   const [tab, setTab] = useState("users");
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
@@ -32,7 +32,33 @@ export default function AdminPage() {
   const [roles, setRoles] = useState<RoleSummary[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [settings, setSettings] = useState<{ key: string; value: Record<string, unknown>; description: string }[]>([]);
+  const [aiProviders, setAiProviders] = useState<
+    {
+      provider: string;
+      label: string;
+      configured: boolean;
+      masked_key: string;
+      enabled: boolean;
+      model: string;
+      use_for_translation: boolean;
+      use_for_detection: boolean;
+      endpoint_url: string;
+    }[]
+  >([]);
+  const [selProvider, setSelProvider] = useState("gemini");
+  const [providerApiKey, setProviderApiKey] = useState("");
+  const [providerModel, setProviderModel] = useState("gemini-2.0-flash");
+  const [providerForTrans, setProviderForTrans] = useState(true);
+  const [providerForDetect, setProviderForDetect] = useState(false);
+  const [providerEndpoint, setProviderEndpoint] = useState("");
+  const [providerMsg, setProviderMsg] = useState("");
   const [versions, setVersions] = useState<{ version_number: number; summary: string; created_at: string }[]>([]);
+  const [mfaEnroll, setMfaEnroll] = useState<{ otpauth_uri: string; manual_secret: string } | null>(null);
+  const [mfaVerifyOtp, setMfaVerifyOtp] = useState("");
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [mySessions, setMySessions] = useState<Array<{ id: string; status: string; device_summary: string; coarse_network: string; last_activity_at: string }>>([]);
+  const [secEvents, setSecEvents] = useState<Array<{ id: string; event_type: string; severity: string; coarse_network: string; created_at: string }>>([]);
+  const [secMsg, setSecMsg] = useState("");
 
   // Register user form
   const [showUserForm, setShowUserForm] = useState(false);
@@ -63,6 +89,7 @@ export default function AdminPage() {
     apiFetch<AudioSource[]>("/admin/sources").then(setSources).catch(() => {});
     apiFetch<RoleSummary[]>("/admin/roles").then(setRoles).catch(() => {});
     apiFetch<typeof settings>("/admin/settings").then(setSettings).catch(() => {});
+    apiFetch<typeof aiProviders>("/admin/ai-providers").then(setAiProviders).catch(() => {});
     apiFetch<typeof versions>("/admin/config-versions").then(setVersions).catch(() => {});
     apiFetch<UserSummary[]>("/admin/users").then(setUsers).catch(() => {});
     apiFetch<AuditLogItem[]>("/admin/audit-logs?limit=80").then(setAuditLogs).catch(() => {});
@@ -543,18 +570,318 @@ export default function AdminPage() {
       )}
 
       {tab === "settings" && (
-        <div className="bg-white border border-canvas-border rounded-sm divide-y divide-canvas-border">
-          {settings.map((s) => (
-            <div key={s.key} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="font-mono text-[13px] font-semibold text-ink">{s.key}</div>
-                <p className="text-[12px] text-ink-secondary">{s.description}</p>
+        <div className="space-y-6">
+          <div className="bg-white border border-canvas-border rounded-sm divide-y divide-canvas-border">
+            {settings.map((s) => (
+              <div key={s.key} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="font-mono text-[13px] font-semibold text-ink">{s.key}</div>
+                  <p className="text-[12px] text-ink-secondary">{s.description}</p>
+                </div>
+                <pre className="text-[11.5px] font-mono bg-canvas px-3 py-2 border border-canvas-border rounded-sm">
+                  {JSON.stringify(s.value)}
+                </pre>
               </div>
-              <pre className="text-[11.5px] font-mono bg-canvas px-3 py-2 border border-canvas-border rounded-sm">
-                {JSON.stringify(s.value)}
-              </pre>
+            ))}
+          </div>
+
+          <div className="bg-white border border-canvas-border rounded-sm p-5 space-y-4">
+            <div>
+              <h3 className="text-sm font-semibold text-ink">Admin Login Details, ZIP Export &amp; Safe Data Reset</h3>
+              <p className="text-[12px] text-ink-secondary">
+                Signed in as <span className="font-mono font-semibold">{user?.email || "Admin"}</span> ({user?.role?.name || user?.role?.code || "ADMIN"}). Export all operational data to a ZIP archive or safely reset non-held recordings after an automatic backup.
+              </p>
             </div>
-          ))}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const token = typeof window !== "undefined" ? window.localStorage.getItem("prison360_access_token") || "" : "";
+                  const res = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1"}/admin/export-all.zip`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                  });
+                  if (!res.ok) {
+                    setProviderMsg("ZIP export failed.");
+                    return;
+                  }
+                  const blob = await res.blob();
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = "prison360_full_export.zip";
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setProviderMsg("Downloaded prison360_full_export.zip");
+                }}
+                className="px-3 py-1.5 bg-[#064E32] text-white text-xs font-medium rounded-sm"
+              >
+                Export All Data (.ZIP)
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const confirmVal = window.prompt("Type RESET to create an automatic backup and clear non-held recordings/alerts:");
+                  if (confirmVal !== "RESET") return;
+                  try {
+                    const res = await apiFetch<{ backup_name: string; deleted_recordings: number }>("/admin/reset-operational-data", {
+                      method: "POST",
+                      body: JSON.stringify({ confirm: "RESET" }),
+                    });
+                    setProviderMsg(`Backup ${res.backup_name} saved. Cleaned ${res.deleted_recordings} non-held recording(s).`);
+                  } catch (e) {
+                    setProviderMsg(e instanceof Error ? e.message : "Reset failed.");
+                  }
+                }}
+                className="px-3 py-1.5 border border-rose-300 bg-rose-50 text-rose-800 text-xs font-medium rounded-sm"
+              >
+                Backup &amp; Reset Recorded Data
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white border border-canvas-border rounded-sm p-5 space-y-4">
+            <div>
+              <h3 className="text-sm font-semibold text-ink">AI &amp; Translation Provider API Keys</h3>
+              <p className="text-[12px] text-ink-secondary">
+                Configure optional API keys for Google Gemini, ChatGPT (OpenAI), Anthropic Claude, Groq, Sarvam AI, or Custom endpoints for translation and AI detection. Keys are encrypted at rest and never returned in plaintext.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              {aiProviders.map((p) => (
+                <div
+                  key={p.provider}
+                  onClick={() => {
+                    setSelProvider(p.provider);
+                    setProviderModel(p.model);
+                    setProviderForTrans(p.use_for_translation);
+                    setProviderForDetect(p.use_for_detection);
+                    setProviderEndpoint(p.endpoint_url || "");
+                  }}
+                  className={`cursor-pointer rounded-sm border p-3 ${
+                    selProvider === p.provider ? "border-[#064E32] bg-emerald-50/40" : "border-canvas-border bg-canvas"
+                  }`}
+                >
+                  <div className="font-semibold text-ink">{p.label}</div>
+                  <div className="text-[11px] text-ink-secondary mt-0.5">Model: {p.model}</div>
+                  <div className="text-[11px] mt-1 font-mono">
+                    {p.configured ? `Configured (${p.masked_key})` : "Not configured"}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-2 border-t border-canvas-border">
+              <div>
+                <label className="block font-medium text-ink-secondary mb-1">API Key ({selProvider.toUpperCase()})</label>
+                <input
+                  type="password"
+                  value={providerApiKey}
+                  onChange={(e) => setProviderApiKey(e.target.value)}
+                  placeholder="Paste API key (stored encrypted with AES-256-GCM)"
+                  className="w-full rounded-sm border border-canvas-border px-3 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-ink-secondary mb-1">Model Identifier</label>
+                <input
+                  value={providerModel}
+                  onChange={(e) => setProviderModel(e.target.value)}
+                  className="w-full rounded-sm border border-canvas-border px-3 py-1.5"
+                />
+              </div>
+              {selProvider === "custom" && (
+                <div className="md:col-span-2">
+                  <label className="block font-medium text-ink-secondary mb-1">Custom Endpoint URL</label>
+                  <input
+                    value={providerEndpoint}
+                    onChange={(e) => setProviderEndpoint(e.target.value)}
+                    placeholder="https://api.example.com/v1"
+                    className="w-full rounded-sm border border-canvas-border px-3 py-1.5"
+                  />
+                </div>
+              )}
+              <div className="flex items-center gap-4 md:col-span-2">
+                <label className="inline-flex items-center gap-1.5">
+                  <input type="checkbox" checked={providerForTrans} onChange={(e) => setProviderForTrans(e.target.checked)} />
+                  Use for Translation
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input type="checkbox" checked={providerForDetect} onChange={(e) => setProviderForDetect(e.target.checked)} />
+                  Use for AI Detection
+                </label>
+              </div>
+            </div>
+            {providerMsg && <div className="text-xs text-emerald-800">{providerMsg}</div>}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  setProviderMsg("");
+                  try {
+                    const updated = await apiFetch<typeof aiProviders>("/admin/ai-providers", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        provider: selProvider,
+                        api_key: providerApiKey || undefined,
+                        model: providerModel,
+                        use_for_translation: providerForTrans,
+                        use_for_detection: providerForDetect,
+                        endpoint_url: providerEndpoint,
+                      }),
+                    });
+                    setAiProviders(updated);
+                    setProviderApiKey("");
+                    setProviderMsg(`Saved ${selProvider.toUpperCase()} configuration securely.`);
+                  } catch (e) {
+                    setProviderMsg(e instanceof Error ? e.message : "Failed to save provider config.");
+                  }
+                }}
+                className="px-3 py-1.5 bg-[#064E32] text-white text-xs font-medium rounded-sm"
+              >
+                Save Provider Key
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const updated = await apiFetch<typeof aiProviders>("/admin/ai-providers", {
+                    method: "POST",
+                    body: JSON.stringify({ provider: selProvider, clear_key: true }),
+                  });
+                  setAiProviders(updated);
+                  setProviderMsg(`Cleared ${selProvider.toUpperCase()} API key.`);
+                }}
+                className="px-3 py-1.5 border border-canvas-border text-xs font-medium rounded-sm"
+              >
+                Clear Key
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white border border-canvas-border rounded-sm p-5 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-ink">Zero-Trust Account Security, MFA &amp; Active Sessions</h3>
+                <p className="text-[12px] text-ink-secondary">
+                  Enroll TOTP MFA, generate single-use recovery codes, and inspect or revoke active sessions.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setSecMsg("");
+                    try {
+                      const res = await apiFetch<{ otpauth_uri: string; manual_secret: string }>("/auth/mfa/enroll", { method: "POST" });
+                      setMfaEnroll(res);
+                      setRecoveryCodes([]);
+                    } catch (e) {
+                      setSecMsg(e instanceof Error ? e.message : "Could not start MFA enrollment.");
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-[#064E32] text-white text-xs font-medium rounded-sm"
+                >
+                  Enroll TOTP MFA
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const [sess, evs] = await Promise.all([
+                      apiFetch<typeof mySessions>("/auth/sessions").catch(() => []),
+                      apiFetch<typeof secEvents>("/admin/security/events").catch(() => []),
+                    ]);
+                    setMySessions(sess);
+                    setSecEvents(evs);
+                  }}
+                  className="px-3 py-1.5 bg-canvas border border-canvas-border text-xs font-medium rounded-sm"
+                >
+                  Load Sessions &amp; Security Events
+                </button>
+              </div>
+            </div>
+
+            {secMsg && <div className="p-2.5 bg-[#F7F9F7] border border-canvas-border text-xs text-[#064E32]">{secMsg}</div>}
+
+            {mfaEnroll && (
+              <div className="p-3 bg-[#F7F9F7] border border-canvas-border rounded-sm space-y-2 text-xs">
+                <div className="font-semibold">Manual TOTP Secret: <span className="font-mono">{mfaEnroll.manual_secret}</span></div>
+                <div className="text-ink-tertiary break-all font-mono">{mfaEnroll.otpauth_uri}</div>
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    id="mfa-verify-otp"
+                    name="mfaVerifyOtp"
+                    aria-label="Verify 6-digit TOTP code"
+                    value={mfaVerifyOtp}
+                    onChange={(e) => setMfaVerifyOtp(e.target.value)}
+                    placeholder="Enter 6-digit code"
+                    className="px-2.5 py-1 bg-white border border-canvas-border rounded-sm font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await apiFetch<{ mfa_enabled: boolean; recovery_codes: string[] }>("/auth/mfa/verify-enrollment", {
+                          method: "POST",
+                          body: JSON.stringify({ otp_code: mfaVerifyOtp }),
+                        });
+                        setRecoveryCodes(res.recovery_codes);
+                        setMfaEnroll(null);
+                        setSecMsg("MFA enabled! Save these single-use recovery codes securely — shown once.");
+                      } catch (e) {
+                        setSecMsg(e instanceof Error ? e.message : "Invalid code.");
+                      }
+                    }}
+                    className="px-3 py-1 bg-[#064E32] text-white rounded-sm font-medium"
+                  >
+                    Verify &amp; Enable
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {recoveryCodes.length > 0 && (
+              <div className="p-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-sm text-xs space-y-1">
+                <div className="font-semibold text-[#92400E]">Single-Use Recovery Codes (Save Now — Shown Once):</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 font-mono">
+                  {recoveryCodes.map((c) => <span key={c} className="px-2 py-1 bg-white border rounded-sm">{c}</span>)}
+                </div>
+              </div>
+            )}
+
+            {mySessions.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase text-ink-secondary">Active &amp; Recent Sessions</div>
+                {mySessions.map((s) => (
+                  <div key={s.id} className="p-2 border border-canvas-border rounded-sm flex items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="font-mono font-semibold">{s.status}</span> · {s.device_summary} · {s.coarse_network}
+                    </div>
+                    {s.status === "ACTIVE" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await apiFetch(`/auth/sessions/${s.id}`, { method: "DELETE" });
+                          setMySessions((prev) => prev.map((x) => (x.id === s.id ? { ...x, status: "REVOKED" } : x)));
+                        }}
+                        className="px-2 py-0.5 text-[11px] border border-critical/40 text-critical-dark rounded-sm"
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {secEvents.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold uppercase text-ink-secondary">Recent Security Events</div>
+                {secEvents.slice(0, 10).map((ev) => (
+                  <div key={ev.id} className="text-[11.5px] font-mono text-ink-secondary border-b border-canvas-border/50 py-1">
+                    [{ev.severity}] {ev.event_type} · {ev.coarse_network}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

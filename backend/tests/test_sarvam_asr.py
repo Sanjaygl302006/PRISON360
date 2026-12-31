@@ -183,25 +183,17 @@ def test_hybrid_fallback_is_explicit():
 def test_adapter_routing_auto():
     settings = get_settings()
     orig_provider = settings.asr_provider
-    orig_key = settings.sarvam_api_key
-    orig_fb = settings.sarvam_fallback_to_local
     try:
+        # Without plain-text API keys in Settings (keys live in the encrypted Key Vault),
+        # auto mode safely resolves to local FasterWhisperAdapter.
         settings.asr_provider = "auto"
-        settings.sarvam_api_key = None
         reset_asr_adapter_cache()
         assert isinstance(get_asr_adapter(), FasterWhisperAdapter)
 
-        settings.sarvam_api_key = "sk_demo"
-        settings.sarvam_fallback_to_local = True
+        settings.asr_provider = "unavailable"
         reset_asr_adapter_cache()
-        assert isinstance(get_asr_adapter(), HybridASRAdapter)
-
-        settings.sarvam_fallback_to_local = False
-        reset_asr_adapter_cache()
-        assert isinstance(get_asr_adapter(), SarvamASRAdapter)
+        assert get_asr_adapter().status_info()["provider"] == "unavailable"
     finally:
         settings.asr_provider = orig_provider
-        settings.sarvam_api_key = orig_key
-        settings.sarvam_fallback_to_local = orig_fb
         reset_asr_adapter_cache()
 

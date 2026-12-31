@@ -1,0 +1,63 @@
+# PRISON360 Configurable Custom Detection Keywords
+# Administrators can update these categories and keywords through the UI/API.
+# Every change is validated and recorded in rule version history.
+
+categories:
+  HIGH_PRIORITY:
+    enabled: true
+    priority: CRITICAL
+    mapped_category_code: ESCAPE
+    keywords:
+      - "escape plan"
+      - "jump the wall"
+      - "break out tonight"
+      - "escaping from jail"
+      - "ತಪ್ಪಿಸಿಕೊಳ್ಳೋಣ"
+      - "ಜೈಲ್ ಜಂಪ್"
+
+  SUSPICIOUS_COMMUNICATION:
+    enabled: true
+    priority: HIGH
+    mapped_category_code: CODED_COMM
+    keywords:
+      - "use the code word"
+      - "don't tell anyone"
+      - "keep it secret"
+      - "ಯಾರಿಗೂ ಹೇಳಬೇಡ"
+
+  CONTRABAND_REFERENCES:
+    enabled: true
+    priority: HIGH
+    mapped_category_code: PROHIBITED_ACTIVITY
+    keywords:
+      - "hide the phone"
+      - "smuggle inside"
+      - "pass the packet"
+      - "ಫೋನ್ ಒಳಗೆ"
+
+  COORDINATION_REFERENCES:
+    enabled: true
+    priority: MEDIUM
+    mapped_category_code: COORDINATED_ACTIVITY
+    keywords:
+      - "wait at the gate"
+      - "after shift change"
+      - "another state"
+      - "ಗೇಟ್ ಹತ್ರ ಕಾಯಿರಿ"
+
+  GENERAL_REVIEW:
+    enabled: true
+    priority: LOW
+    mapped_category_code: GENERAL_REVIEW
+    keywords:
+      - "urgent transfer"
+      - "meet outside"
+
+settings:
+  case_insensitive: true
+  enable_phrase_matching: true
+  enable_transliteration: true
+  enable_spelling_variations: true
+  require_context_analysis: true
+  preserve_original_transcript: true
+  human_review_required: true

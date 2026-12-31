@@ -448,9 +448,9 @@ export default function AlertsPage() {
                 {selected.matched_signals && selected.matched_signals.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-secondary mr-1">Keywords:</span>
-                    {selected.matched_signals.map((kw) => (
+                    {selected.matched_signals.map((kw, idx) => (
                       <span
-                        key={kw}
+                        key={`${kw}-${idx}`}
                         className="px-2 py-0.5 text-[11px] font-medium bg-white border border-critical/40 text-critical rounded-sm"
                       >
                         {kw}

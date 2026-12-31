@@ -57,7 +57,7 @@ def test_source_language_preservation_for_translated_kn_and_hi():
         assert seg_kn.translated_text is not None
         assert det_kn.language_code == "kn"
         assert det_kn.category_code == "ESCAPE"
-        assert det_kn.evidence_strength == "RULE_BASED_SCORE"
+        assert det_kn.evidence_strength == "RULE_MATCH_CONFIRMED"
         assert alert_kn is not None
         assert "kn" in (rec.detected_languages or [])
 

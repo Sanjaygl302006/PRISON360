@@ -18,9 +18,9 @@ import {
 import { API_BASE, apiFetch, getStoredToken, protectedAudioUrl } from "@/lib/api";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { ContextBadge, PriorityBadge, StatusBadge } from "@/components/Badges";
-import type { Recording, RecordingDetail } from "@/types";
+import type { Recording, RecordingDetail, SpeakerSegmentItem, SpeakerSummaryItem } from "@/types";
 
-const ALLOWED_EXTS = [".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac"];
+const ALLOWED_EXTS = [".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac", ".mp4", ".mov", ".mkv", ".avi"];
 
 export default function RecordingsPage() {
   const [recordings, setRecordings] = useState<Recording[]>([]);
@@ -57,6 +57,86 @@ export default function RecordingsPage() {
   const [segText, setSegText] = useState("");
   const [segStart, setSegStart] = useState("0");
   const [segEnd, setSegEnd] = useState("6");
+
+  // Speaker diarization & manual correction state
+  const [speakerSummary, setSpeakerSummary] = useState<SpeakerSummaryItem[]>([]);
+  const [speakerSegments, setSpeakerSegments] = useState<SpeakerSegmentItem[]>([]);
+  const [diarizing, setDiarizing] = useState(false);
+  const [diarError, setDiarError] = useState("");
+  const [activeSpkSeg, setActiveSpkSeg] = useState<SpeakerSegmentItem | null>(null);
+  const [corrLabel, setCorrLabel] = useState("Speaker 1");
+  const [corrReason, setCorrReason] = useState("");
+  const [savingSpkCorr, setSavingSpkCorr] = useState(false);
+
+  const loadSpeakerData = useCallback(async (recId: string) => {
+    setDiarError("");
+    try {
+      const [sumRes, segRes] = await Promise.all([
+        apiFetch<{ speakers: SpeakerSummaryItem[] }>(`/recordings/${recId}/speakers`),
+        apiFetch<SpeakerSegmentItem[]>(`/recordings/${recId}/speaker-segments`),
+      ]);
+      setSpeakerSummary(Array.isArray(sumRes?.speakers) ? sumRes.speakers : []);
+      setSpeakerSegments(Array.isArray(segRes) ? segRes : []);
+    } catch {
+      setSpeakerSummary([]);
+      setSpeakerSegments([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selected?.id) {
+      loadSpeakerData(selected.id);
+      setActiveSpkSeg(null);
+    } else {
+      setSpeakerSummary([]);
+      setSpeakerSegments([]);
+    }
+  }, [selected?.id, loadSpeakerData]);
+
+  async function handleRunDiarization() {
+    if (!selected) return;
+    setDiarizing(true);
+    setDiarError("");
+    try {
+      await apiFetch(`/recordings/${selected.id}/diarize`, { method: "POST" });
+      await loadSpeakerData(selected.id);
+      const updated = await apiFetch<RecordingDetail>(`/recordings/${selected.id}`);
+      setSelected(updated);
+      setNotice("Speaker diarization completed (anonymous Speaker 1..N labels).");
+    } catch (err) {
+      setDiarError(err instanceof Error ? err.message : "Diarization failed.");
+    } finally {
+      setDiarizing(false);
+    }
+  }
+
+  async function submitSpeakerCorrection(actionType: "REASSIGN" | "MARK_UNKNOWN") {
+    if (!selected || !activeSpkSeg || corrReason.trim().length < 2) return;
+    setSavingSpkCorr(true);
+    setDiarError("");
+    try {
+      await apiFetch(`/recordings/${selected.id}/speaker-corrections`, {
+        method: "POST",
+        body: JSON.stringify({
+          speaker_segment_id: activeSpkSeg.id,
+          transcript_segment_id: activeSpkSeg.transcript_segment_id,
+          corrected_speaker_label: actionType === "MARK_UNKNOWN" ? "Speaker Unknown" : corrLabel.trim(),
+          action_type: actionType,
+          reason: corrReason.trim(),
+        }),
+      });
+      setCorrReason("");
+      setActiveSpkSeg(null);
+      await loadSpeakerData(selected.id);
+      const updated = await apiFetch<RecordingDetail>(`/recordings/${selected.id}`);
+      setSelected(updated);
+      setNotice("Speaker correction saved to audit trail.");
+    } catch (err) {
+      setDiarError(err instanceof Error ? err.message : "Could not save speaker correction.");
+    } finally {
+      setSavingSpkCorr(false);
+    }
+  }
 
   // Audio playback
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -159,6 +239,15 @@ export default function RecordingsPage() {
         xhr.onerror = () => reject(new Error("Network error during upload."));
         xhr.send(form);
       });
+
+      const isVideo = [".mp4", ".mov", ".mkv", ".avi", ".webm"].some((ext) => lower.endsWith(ext));
+      if (isVideo) {
+        await apiFetch(`/video/recordings/${created.id}/analyze-video`, { method: "POST" }).catch(() => {});
+        await apiFetch("/unified-intelligence/analyze", {
+          method: "POST",
+          body: JSON.stringify({ recording_id: created.id, window_sec: 5.0 }),
+        }).catch(() => {});
+      }
 
       setTitle("");
       setManualTranscript("");
@@ -357,7 +446,7 @@ export default function RecordingsPage() {
               aria-label="Audio file"
               ref={fileInputRef}
               type="file"
-              accept=".wav,.mp3,.m4a,.ogg,.webm,.flac,audio/*"
+              accept=".wav,.mp3,.m4a,.ogg,.webm,.flac,.mp4,.mov,.mkv,.avi,audio/*,video/*"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -649,6 +738,147 @@ export default function RecordingsPage() {
                 </div>
               </div>
 
+              {/* Speaker Timeline & Anonymous Attribution */}
+              <div className="bg-white border border-canvas-border rounded-sm p-5 space-y-3">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <h3 className="text-[13.5px] font-semibold text-ink">Speaker Timeline (Anonymous Labels)</h3>
+                    <p className="text-[11.5px] text-ink-tertiary">
+                      Recording-scoped Speaker 1 / Speaker 2 / Speaker Unknown labels only — never mapped to real-world identity.
+                    </p>
+                  </div>
+                  {selected.has_audio_file && (
+                    <button
+                      type="button"
+                      disabled={diarizing}
+                      onClick={handleRunDiarization}
+                      className="px-3 py-1.5 text-[12px] font-medium bg-[#064E32] hover:bg-[#138A50] text-white rounded-sm disabled:opacity-40"
+                    >
+                      {diarizing ? "Diarizing…" : "Run Diarization"}
+                    </button>
+                  )}
+                </div>
+
+                {diarError && (
+                  <div className="p-2.5 bg-critical-soft border border-critical/35 rounded-sm text-[12px] text-critical-dark">
+                    {diarError}
+                  </div>
+                )}
+
+                {speakerSummary.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {speakerSummary.map((sp) => {
+                      const colorCls =
+                        sp.speaker_label === "Speaker 1"
+                          ? "bg-[#E8F5EE] border-[#138A50]/40 text-[#064E32]"
+                          : sp.speaker_label === "Speaker 2"
+                            ? "bg-[#EFF6FF] border-[#3B82F6]/40 text-[#1E3A8A]"
+                            : sp.speaker_label === "Speaker Unknown"
+                              ? "bg-[#F3F4F6] border-[#9CA3AF]/50 text-[#374151]"
+                              : "bg-[#F5F3FF] border-[#8B5CF6]/40 text-[#5B21B6]";
+                      return (
+                        <span key={sp.speaker_label} className={`px-2.5 py-1 text-[11.5px] border rounded-sm font-medium ${colorCls}`}>
+                          {sp.speaker_label} · {sp.segment_count} seg ({sp.total_duration_sec}s)
+                          {sp.uncertain_count > 0 ? ` · ${sp.uncertain_count} uncertain` : ""}
+                          {sp.overlap_count > 0 ? ` · ${sp.overlap_count} overlap` : ""}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {speakerSegments.length === 0 ? (
+                  <div className="text-[12px] text-ink-tertiary">
+                    No diarization timeline generated yet. Click &ldquo;Run Diarization&rdquo; to align anonymous speaker intervals.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1 h-7 bg-canvas border border-canvas-border rounded-sm p-1 overflow-x-auto">
+                      {speakerSegments.map((ss) => {
+                        const trackColor =
+                          ss.speaker_label === "Speaker 1"
+                            ? "bg-[#138A50]"
+                            : ss.speaker_label === "Speaker 2"
+                              ? "bg-[#2563EB]"
+                              : ss.speaker_label === "Speaker Unknown"
+                                ? "bg-[#9CA3AF]"
+                                : "bg-[#7C3AED]";
+                        const isSelectedSeg = activeSpkSeg?.id === ss.id;
+                        return (
+                          <button
+                            key={ss.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveSpkSeg(ss);
+                              setCorrLabel(ss.speaker_label === "Speaker Unknown" ? "Speaker 1" : ss.speaker_label);
+                              seekTo(ss.start_time_sec, ss.end_time_sec);
+                            }}
+                            title={`${ss.speaker_label} (${formatDuration(ss.start_time_sec)}–${formatDuration(ss.end_time_sec)})`}
+                            className={`h-full min-w-[28px] flex-1 rounded-[2px] text-[10px] text-white font-mono truncate px-1 ${trackColor} ${
+                              isSelectedSeg ? "ring-2 ring-obsidian" : "opacity-85 hover:opacity-100"
+                            }`}
+                          >
+                            {ss.speaker_label.replace("Speaker ", "S")}
+                            {ss.is_uncertain ? "?" : ""}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {activeSpkSeg && (
+                      <div className="p-3 bg-[#F7F9F7] border border-canvas-border rounded-sm space-y-2 text-[12px]">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="font-semibold text-ink">
+                            Selected Interval: {activeSpkSeg.speaker_label} ({formatDuration(activeSpkSeg.start_time_sec)}–{formatDuration(activeSpkSeg.end_time_sec)})
+                          </span>
+                          <span className="font-mono text-[11px] text-ink-tertiary">
+                            {activeSpkSeg.is_uncertain ? "Uncertain attribution" : "Attributed"}
+                            {activeSpkSeg.is_overlap ? " · Overlap detected" : ""}
+                            {activeSpkSeg.diarization_confidence != null ? ` · Conf ${Math.round(activeSpkSeg.diarization_confidence * 100)}%` : ""}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            id="spk-corr-label"
+                            name="correctedSpeakerLabel"
+                            aria-label="Corrected speaker label"
+                            value={corrLabel}
+                            onChange={(e) => setCorrLabel(e.target.value)}
+                            placeholder="Speaker 1"
+                            className="w-32 px-2 py-1 bg-white border border-canvas-border rounded-sm text-[12px]"
+                          />
+                          <input
+                            id="spk-corr-reason"
+                            name="speakerCorrectionReason"
+                            aria-label="Speaker correction reason"
+                            value={corrReason}
+                            onChange={(e) => setCorrReason(e.target.value)}
+                            placeholder="Reason for speaker correction (required)…"
+                            className="flex-1 min-w-[180px] px-2 py-1 bg-white border border-canvas-border rounded-sm text-[12px]"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingSpkCorr || corrReason.trim().length < 2}
+                            onClick={() => submitSpeakerCorrection("REASSIGN")}
+                            className="px-2.5 py-1 bg-[#064E32] text-white rounded-sm font-medium disabled:opacity-40"
+                          >
+                            Save Speaker
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingSpkCorr || corrReason.trim().length < 2}
+                            onClick={() => submitSpeakerCorrection("MARK_UNKNOWN")}
+                            className="px-2.5 py-1 bg-white border border-canvas-border text-ink rounded-sm font-medium disabled:opacity-40"
+                          >
+                            Mark Unknown
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Clean Transcript + Translator */}
               <div className="bg-white border border-canvas-border rounded-sm">
                 <div className="px-6 py-3.5 border-b border-canvas-border flex items-center justify-between gap-3 flex-wrap">
@@ -741,10 +971,10 @@ export default function RecordingsPage() {
                                   <span className="ml-1 text-[10px] font-normal text-ink-tertiary">(unverified)</span>
                                 )}
                               </span>
-                              <span className="text-[11px] text-ink-tertiary">{seg.language_label}</span>
+                              <span className="text-[11px] text-ink-tertiary">Source: {seg.language_label}</span>
                               {seg.text_mode === "ENGLISH_TRANSLATION" && (
                                 <span className="text-[10px] font-medium px-1.5 py-0.5 bg-amberx-soft border border-canvas-border rounded-sm text-[#36462E]">
-                                  EN Translation
+                                  Machine Translation
                                 </span>
                               )}
                             </div>
@@ -756,16 +986,27 @@ export default function RecordingsPage() {
                             )}
                           </div>
                           <p className="mt-1.5 text-[14px] leading-relaxed text-ink">{seg.text}</p>
+                          {seg.translated_text && !translations[seg.id] && (
+                            <div className="mt-1 text-[13px] text-[#064E32] bg-[#F7F9F7] border border-[#E2E8E3] rounded-sm px-2.5 py-1.5">
+                              <span className="text-[10px] uppercase font-semibold block text-[#68756D]">
+                                Machine Translation (Source: {seg.language_label})
+                              </span>
+                              {seg.translated_text}
+                            </div>
+                          )}
                           {translations[seg.id] && (
-                            <p className="mt-1 text-[13px] text-[#064E32] bg-[#F7F9F7] border border-[#E2E8E3] rounded-sm px-2.5 py-1.5">
+                            <div className="mt-1 text-[13px] text-[#064E32] bg-[#F7F9F7] border border-[#E2E8E3] rounded-sm px-2.5 py-1.5">
+                              <span className="text-[10px] uppercase font-semibold block text-[#68756D]">
+                                Machine Translation ({translateLang.toUpperCase()} · Source: {seg.language_label})
+                              </span>
                               {translations[seg.id]}
-                            </p>
+                            </div>
                           )}
                           {det && det.matched_signals && det.matched_signals.length > 0 && (
                             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              {det.matched_signals.map((kw) => (
+                              {det.matched_signals.map((kw, idx) => (
                                 <span
-                                  key={kw}
+                                  key={`${kw}-${idx}`}
                                   className={`px-2 py-0.5 text-[11px] font-medium rounded-sm border ${
                                     seg.is_flagged
                                       ? "bg-white border-critical/40 text-critical"

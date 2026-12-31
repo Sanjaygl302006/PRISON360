@@ -343,12 +343,17 @@ export default function LiveMonitoringPage() {
           }
           const created = await apiFetch<RecordingDetail>("/recordings/upload", { method: "POST", body: form });
           setSavedRecording(created);
+          setStatusMessage("Monitoring stopped and saved to Recorded Audio.");
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Failed to upload live recording.";
+          setStatusMessage(`Monitoring stopped, but saving recording failed: ${msg}`);
         } finally {
           setSavingRecording(false);
         }
+        return;
       }
     }
-    setStatusMessage("Monitoring stopped and saved to Recorded Audio.");
+    setStatusMessage("Monitoring stopped.");
   }
 
   async function submitLiveSegment(e: React.FormEvent) {
@@ -607,9 +612,9 @@ export default function LiveMonitoringPage() {
                       <p className="mt-1.5 text-[13.5px] text-ink">{seg.text}</p>
                       {det.matched_signals && det.matched_signals.length > 0 && (
                         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                          {det.matched_signals.map((kw) => (
+                          {det.matched_signals.map((kw, idx) => (
                             <span
-                              key={kw}
+                              key={`${kw}-${idx}`}
                               className={`px-2 py-0.5 text-[11px] font-medium rounded-sm border ${
                                 seg.is_flagged
                                   ? "bg-white border-critical/40 text-critical"

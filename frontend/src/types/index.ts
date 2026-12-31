@@ -46,6 +46,10 @@ export interface TranscriptSegment {
   language_code: string;
   language_label: string;
   source_language_code?: string | null;
+  language_confidence?: number | null;
+  language_identification_method?: string;
+  is_code_mixed?: boolean;
+  language_model_version?: string;
   text_mode?: string;
   text: string;
   translated_text?: string | null;
@@ -262,6 +266,67 @@ export interface SemanticSearchStatus {
   indexed_segments: number;
 }
 
+export interface SpeakerSegmentItem {
+  id: string;
+  recording_id: string;
+  transcript_segment_id?: string | null;
+  speaker_label: string;
+  start_time_sec: number;
+  end_time_sec: number;
+  language_code: string;
+  transcription_confidence?: number | null;
+  diarization_confidence?: number | null;
+  is_overlap: boolean;
+  is_uncertain: boolean;
+  processing_status: string;
+  model_version: string;
+  created_at: string;
+}
+
+export interface SpeakerSummaryItem {
+  speaker_label: string;
+  segment_count: number;
+  total_duration_sec: number;
+  uncertain_count: number;
+  overlap_count: number;
+}
+
+export interface EvidenceLedgerEventItem {
+  id: string;
+  ledger_scope: string;
+  sequence_number: number;
+  evidence_id: string;
+  event_type: string;
+  actor_id?: string | null;
+  prison_id?: string | null;
+  event_timestamp: string;
+  previous_event_hash: string;
+  current_event_hash: string;
+  content_hash?: string | null;
+  metadata_hash: string;
+  schema_version: string;
+  created_at: string;
+}
+
+export interface EvidenceLedgerHealth {
+  chain_valid: boolean;
+  chain_error?: string | null;
+  total_events: number;
+  total_evidence: number;
+  verified_evidence: number;
+  failed_verification: number;
+  incomplete_verification: number;
+  pending_custody_transfers: number;
+  active_signing_keys: number;
+  latest_checkpoint?: {
+    id: string;
+    highest_sequence: number;
+    key_id: string;
+    signature_algorithm: string;
+    created_at: string;
+  } | null;
+}
+
 export interface IncidentItem {
   id: string;
   reference_code: string;
@@ -373,4 +438,77 @@ export interface EvidenceItem {
 export interface EvidenceDetail extends EvidenceItem {
   custody_events: EvidenceCustodyEvent[];
 }
+
+export interface EvidenceApprovalPolicy {
+  id: string;
+  action_type: string;
+  display_name: string;
+  description: string;
+  requires_dual_approval: boolean;
+  risk_level: string;
+  eligible_approver_roles: string[];
+  default_expiry_hours: number;
+  require_same_prison_or_superadmin: boolean;
+  is_active: boolean;
+  updated_at: string;
+}
+
+export interface EvidenceApprovalHistoryItem {
+  id: string;
+  approval_request_id: string;
+  actor_id?: string | null;
+  actor_name: string;
+  actor_role: string;
+  event_type: string;
+  previous_status: string;
+  new_status: string;
+  remarks: string;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface EvidenceExportPackage {
+  id: string;
+  approval_request_id: string;
+  evidence_id: string;
+  package_filename: string;
+  package_sha256: string;
+  package_size_bytes: number;
+  download_count: number;
+  last_downloaded_at?: string | null;
+  expires_at?: string | null;
+  created_at: string;
+}
+
+export interface EvidenceApprovalRequest {
+  id: string;
+  request_code: string;
+  evidence_id: string;
+  prison_id?: string | null;
+  action_type: string;
+  risk_classification: string;
+  status: string;
+  requester_id: string;
+  requester_name: string;
+  requester_role: string;
+  assigned_approver_id?: string | null;
+  approver_id?: string | null;
+  approver_name: string;
+  approver_role: string;
+  reason: string;
+  decision_remarks: string;
+  request_payload: Record<string, unknown>;
+  payload_hash: string;
+  evidence_checksum_at_request: string;
+  expires_at: string;
+  decided_at?: string | null;
+  executed_at?: string | null;
+  execution_result: Record<string, unknown>;
+  execution_error: string;
+  created_at: string;
+  updated_at: string;
+  export_package?: EvidenceExportPackage | null;
+  history: EvidenceApprovalHistoryItem[];
+}
+
 

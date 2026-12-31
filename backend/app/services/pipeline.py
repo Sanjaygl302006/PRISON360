@@ -39,12 +39,25 @@ def analyze_and_persist_segment(
     norm_source = (source_language_code or "").split("-")[0].lower() or None
 
     # PHASE 1 FIX: Never overwrite spoken source language by running text-LID on translated English output!
+    lang_conf: Optional[float] = None
+    lang_method = "unicode-script+lexical-lid"
+    lang_model_ver = "lid-codemix-v2"
+    is_mixed = False
+    script_meta: dict = {}
     if text_mode == "ENGLISH_TRANSLATION" and norm_source and norm_source not in ("auto", "und"):
         lang_code = norm_source
         lang_label = LANGUAGE_LABELS.get(lang_code, f"{lang_code} (source)")
         resolved_translated = translated_text or clean_text
+        is_mixed = "-" in lang_code
     else:
-        lang = identify_segment_language(clean_text)
+        from app.core.config import get_settings
+
+        lang = identify_segment_language(clean_text, min_confidence=get_settings().lid_confidence_floor)
+        lang_conf = lang.confidence
+        lang_method = lang.method
+        lang_model_ver = lang.model_version
+        is_mixed = lang.is_code_mixed
+        script_meta = {"script_breakdown": lang.script_breakdown}
         if lang.code == "und" and norm_source and norm_source not in ("auto", "und"):
             lang_code = norm_source
             lang_label = LANGUAGE_LABELS.get(lang_code, norm_source)
@@ -72,11 +85,16 @@ def analyze_and_persist_segment(
         language_code=lang_code,
         language_label=lang_label,
         source_language_code=norm_source or lang_code,
+        language_confidence=lang_conf,
+        language_identification_method=lang_method,
+        is_code_mixed=is_mixed,
+        language_transition_metadata=script_meta,
+        language_model_version=lang_model_ver,
         text_mode=text_mode,
         text=clean_text,
         translated_text=resolved_translated,
         asr_confidence=asr_confidence,
-        is_flagged=result.should_alert or result.context_classification == "REPORTED_SPEECH",
+        is_flagged=result.should_alert or result.context_classification == "REPORTED_SPEECH" or result.category_code != "ROUTINE",
     )
     db.add(segment)
     db.flush()

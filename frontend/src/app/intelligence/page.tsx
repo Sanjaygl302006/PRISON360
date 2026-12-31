@@ -41,9 +41,18 @@ export default function IntelligencePage() {
   } | null>(null);
   const { hasPermission } = useAuth();
   const canUpload = hasPermission("recordings:upload");
+  const canManageRules = hasPermission("rules:manage");
   const [text, setText] = useState("");
   const [result, setResult] = useState<EvalResponse | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Custom YAML Keywords & Gemini Status
+  const [kwItems, setKwItems] = useState<Array<{ id: string; category: string; mapped_category_code: string; priority: string; enabled: boolean; keyword: string }>>([]);
+  const [kwVersions, setKwVersions] = useState<Array<{ version_number: number; notes: string; created_at: string | null }>>([]);
+  const [newKwCat, setNewKwCat] = useState("HIGH_PRIORITY");
+  const [newKwText, setNewKwText] = useState("");
+  const [kwMsg, setKwMsg] = useState("");
+  const [geminiStatus, setGeminiStatus] = useState<{ enabled: boolean; configured: boolean; model: string; daily_used: number; daily_limit: number } | null>(null);
 
   // Semantic Search state
   const [searchStatus, setSearchStatus] = useState<SemanticSearchStatus | null>(null);
@@ -63,10 +72,23 @@ export default function IntelligencePage() {
     apiFetch<SemanticSearchStatus>("/search/status").then(setSearchStatus).catch(() => {});
   }, []);
 
+  const loadKeywordsAndGemini = useCallback(() => {
+    apiFetch<{ items: typeof kwItems; versions: typeof kwVersions }>("/intelligence/keywords")
+      .then((d) => {
+        setKwItems(d.items || []);
+        setKwVersions(d.versions || []);
+      })
+      .catch(() => {});
+    apiFetch<typeof geminiStatus>("/intelligence/gemini-status")
+      .then(setGeminiStatus)
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     apiFetch<typeof status>("/intelligence/status").then(setStatus).catch(() => {});
     loadSearchStatus();
-  }, [loadSearchStatus]);
+    loadKeywordsAndGemini();
+  }, [loadSearchStatus, loadKeywordsAndGemini]);
 
   async function runSearch(e?: React.FormEvent) {
     if (e) e.preventDefault();
@@ -464,6 +486,126 @@ export default function IntelligencePage() {
             )}
           </div>
         )}
+      </section>
+
+      {/* Custom Detection Keywords & Gemini Status */}
+      <section className="bg-canvas-surface border border-canvas-border rounded-sm p-5 shadow-panel space-y-4">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <h2 className="text-sm font-semibold text-ink">Custom Detection Keywords (YAML) &amp; Second-Stage AI</h2>
+            <p className="text-[12.5px] text-ink-secondary">
+              Configurable multilingual keyword categories with rule version history. Gemini second-stage context analysis is optional and disabled by default.
+            </p>
+          </div>
+          {geminiStatus && (
+            <div className="px-3 py-1.5 rounded-sm border border-canvas-border bg-[#F7F9F7] text-[12px]">
+              Gemini Analyzer:{" "}
+              <span className={geminiStatus.enabled ? "font-semibold text-[#064E32]" : "font-semibold text-ink-secondary"}>
+                {geminiStatus.enabled ? `Enabled (${geminiStatus.model})` : "Disabled (Local Rules Active)"}
+              </span>
+              {geminiStatus.enabled && (
+                <span className="ml-2 text-ink-tertiary">
+                  · {geminiStatus.daily_used}/{geminiStatus.daily_limit} today
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {canManageRules && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newKwText.trim()) return;
+              setKwMsg("");
+              try {
+                await apiFetch("/intelligence/keywords", {
+                  method: "POST",
+                  body: JSON.stringify({ category: newKwCat, keyword: newKwText.trim() }),
+                });
+                setNewKwText("");
+                setKwMsg("Custom keyword added and version recorded.");
+                loadKeywordsAndGemini();
+              } catch (err) {
+                setKwMsg(err instanceof Error ? err.message : "Could not add keyword.");
+              }
+            }}
+            className="flex flex-col sm:flex-row gap-2.5"
+          >
+            <select
+              id="custom-kw-category"
+              name="newKwCat"
+              aria-label="Keyword category"
+              value={newKwCat}
+              onChange={(e) => setNewKwCat(e.target.value)}
+              className="px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-sm"
+            >
+              <option value="HIGH_PRIORITY">HIGH_PRIORITY (Critical)</option>
+              <option value="SUSPICIOUS_COMMUNICATION">SUSPICIOUS_COMMUNICATION (High)</option>
+              <option value="CONTRABAND_REFERENCES">CONTRABAND_REFERENCES (High)</option>
+              <option value="COORDINATION_REFERENCES">COORDINATION_REFERENCES (Medium)</option>
+              <option value="GENERAL_REVIEW">GENERAL_REVIEW (Low)</option>
+            </select>
+            <input
+              id="custom-kw-input"
+              name="newKwText"
+              aria-label="New custom keyword or phrase"
+              value={newKwText}
+              onChange={(e) => setNewKwText(e.target.value)}
+              placeholder="Add custom phrase (English, Kannada, Hindi, Tamil, Telugu, Marathi)…"
+              className="flex-1 px-3 py-2 bg-canvas border border-canvas-border rounded-sm text-sm"
+            />
+            <button
+              type="submit"
+              disabled={!newKwText.trim()}
+              className="px-4 py-2 bg-[#064E32] hover:bg-[#138A50] text-white text-sm font-medium rounded-sm disabled:opacity-40"
+            >
+              Add Keyword
+            </button>
+          </form>
+        )}
+
+        {kwMsg && <div className="text-[12px] text-[#064E32] font-medium">{kwMsg}</div>}
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="border border-canvas-border rounded-sm p-3 bg-[#F7F9F7] space-y-2 max-h-60 overflow-y-auto">
+            <div className="text-[11px] font-semibold uppercase text-ink-secondary">
+              Configured YAML Keywords ({kwItems.length})
+            </div>
+            {kwItems.map((k) => (
+              <div key={k.id} className="flex items-center justify-between gap-2 text-[12px] bg-white px-2.5 py-1.5 rounded-sm border border-canvas-border">
+                <div className="truncate">
+                  <span className="font-semibold text-[#064E32]">{k.keyword}</span>
+                  <span className="ml-2 text-ink-tertiary">[{k.category}]</span>
+                </div>
+                {canManageRules && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await apiFetch(`/intelligence/keywords/${k.id}`, { method: "DELETE" });
+                      loadKeywordsAndGemini();
+                    }}
+                    className="text-[11px] text-critical-dark hover:underline shrink-0"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="border border-canvas-border rounded-sm p-3 bg-[#F7F9F7] space-y-2 max-h-60 overflow-y-auto">
+            <div className="text-[11px] font-semibold uppercase text-ink-secondary">
+              Rule Version History ({kwVersions.length})
+            </div>
+            {kwVersions.map((v) => (
+              <div key={v.version_number} className="text-[12px] bg-white px-2.5 py-1.5 rounded-sm border border-canvas-border">
+                <span className="font-mono font-semibold text-[#064E32]">v{v.version_number}</span>
+                <span className="ml-2 text-ink-secondary">{v.notes}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
 
       {/* Ethical Guardrails */}

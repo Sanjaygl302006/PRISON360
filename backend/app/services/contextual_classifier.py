@@ -56,6 +56,9 @@ DIRECT_ACTION_MARKERS = [
     "ಇಂದು ರಾತ್ರಿ", "ನಾಳೆ", "ನಾನು ಮಾಡುತ್ತೇನೆ", "ಯಾರಿಗೂ ಹೇಳಬೇಡ", "ಈಗಲೇ", "ರೆಡಿ ಇರು", "ಸಿದ್ಧ ಇರು",
     "நாளைக்கு", "நாளை", "இப்பவே", "ரெடியா இரு", "ready-ஆ",
     "आज रात", "कल", "मैं करूँगा", "किसी को मत बताना", "अभी", "तैयार रहो",
+    "ఈ రోజు రాత్రి", "రేపు", "నేను చేస్తాను", "ఎవరికీ చెప్పకు", "ఇప్పుడే", "సిద్ధంగా ఉండు",
+    "आज रात्री", "उद्या", "मी करीन", "कोणालाही सांगू नकोस", "आत्ताच", "तयार राहा",
+    "ഇന്ന് രാത്രി", "നാളെ", "ഞാൻ ചെയ്യാം", "ആരോടും പറയരുത്", "ഇപ്പോൾ തന്നെ",
     "naale", "yaarigu helbeda", "aaj raat", "kisi ko mat batana",
 ]
 
@@ -67,10 +70,13 @@ UNUSUAL_TALK_MARKERS = [
     "pass the package", "drop the package", "hide it", "hidden", "smuggle",
     "contraband", "burn the", "delete the", "signal me", "meet outside",
     "unusual", "suspicious", "strange talk", "whisper",
-    # Kannada / Tamil / Hindi suspicious & coded talk cues
+    # Kannada / Tamil / Hindi / Telugu / Marathi / Malayalam suspicious & coded talk cues
     "ರಹಸ್ಯ", "ಕೋಡ್ ವರ್ಡ್", "ಯಾರಿಗೂ ಹೇಳಬೇಡ", "ಗಾರ್ಡ್ ನೋಡ್ತಿದ್ದಾರೆ", "ಶಿಫ್ಟ್ ಚೇಂಜ್", "ಪ್ಯಾಕೆಟ್",
     "ரகசியம்", "யாருக்கும் சொல்லாதே", "காவலர் பார்க்கிறார்", "கோடு வேர்ட்", "பாக்கெட்",
     "कोड वर्ड", "गुप्त संदेश", "किसी को मत बताना", "गार्ड देख रहा है", "शिफ्ट चेंज",
+    "రహస్యం", "కోడ్ వర్డ్", "ఎవరికీ చెప్పకు", "గార్డు చూస్తున్నాడు", "ప్యాకెట్",
+    "गुप्त संदेश", "कोड वर्ड", "कोणालाही सांगू नकोस", "गार्ड बघतोय", "पॅकेट",
+    "രഹസ്യം", "കോഡ് വേർഡ്", "ആരോടും പറയരുത്", "ഗാർഡ് നോക്കുന്നുണ്ട്",
 ]
 
 PRIORITY_RANK = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1, "INFO": 0}
@@ -129,16 +135,23 @@ CODE_MIX_COOCCURRENCE_RULES: List[tuple[str, float, List[str], List[str]]] = [
         "ESCAPE",
         0.84,
         [
-            "jail", "prison", "wall", "fence", "lock", "bar", "bars", "cell",
+            "jail", "prison", "wall", "fence", "lock", "bar", "bars", "cell", "another state", "other state",
             "ಜೈಲ್", "ಜೈಲು", "ಗೋಡೆ", "ಬೀಗ", "ಸರಳು", "ಹೊರಗಡೆ",
-            "ஜெயில்", "சுவர்", "பூட்டு", "வெளியே",
+            "ஜெயில்", "சிறை", "சுவர்", "பூட்டு", "வெளியே",
             "जेल", "दीवार", "ताला", "बाहर",
+            "జైలు", "జైల్", "గోడ", "తాళం", "బయటకు",
+            "तुरुंग", "जेल", "भिंत", "कुलूप", "बाहेर",
+            "ജയിൽ", "മതിൽ", "പൂട്ട്", "പുറത്ത്",
         ],
         [
-            "jump", "climb", "escape", "break", "slip", "sneak", "cut", "flee",
+            "jump", "jumping", "jumped", "climb", "climbing", "escape", "escaping", "escaped", "escape plan",
+            "break", "breaking", "slip", "sneak", "sneaking", "cut", "flee", "fleeing", "fled", "run away",
             "ಜಂಪ್", "ಹಾರ", "ಹಾರಿ", "ತಪ್ಪಿಸ", "ಪಾರಾಗ", "ಓಡಿ", "ಮುರಿ",
-            "குதி", "தப்பி", "பாய்", "உடை", "ஓடி",
+            "குதி", "தப்பி", "தப்பிக்க", "பாய்", "உடை", "ஓடி",
             "जंप", "फांद", "भाग", "फरार", "एस्केप", "तोड़",
+            "దూక", "తప్పించు", "పారిపో", "పగలగొట్టు",
+            "उडी", "पळून", "सुटका", "तोड", "फरार",
+            "ചാട", "രക്ഷപ്പെട", "ഓടിപ്പോ", "പൊട്ടിക്ക",
         ],
     ),
     (
@@ -149,12 +162,18 @@ CODE_MIX_COOCCURRENCE_RULES: List[tuple[str, float, List[str], List[str]]] = [
             "ಹಾರ್ನ್", "ಸಿಗ್ನಲ್", "ಸನ್ನೆ",
             "ஹார்ன்", "சிக்னல்",
             "हॉर्न", "इशारा", "सिग्नल",
+            "హార్న్", "సిగ్నల్", "సైగ",
+            "हॉर्न", "सिग्नल", "इशारा",
+            "ഹോൺ", "സിഗ്നൽ",
         ],
         [
-            "car", "bike", "van", "gate", "jump", "wall", "jail", "outside", "ready", "escape", "leave", "run",
+            "car", "bike", "van", "gate", "jump", "jumping", "wall", "jail", "outside", "ready", "escape", "escaping", "leave", "run",
             "ಕಾರು", "ಬೈಕ್", "ಗೇಟ್", "ಜಂಪ್", "ಜೈಲ್", "ಹೊರಗೆ", "ಹೊರಗಡೆ", "ರೆಡಿ", "ಹೋಗ್ಬಿಡೋಣ", "ಬಂದುಬಿಡು",
             "கார்", "பைக்", "கேட்", "வெளியே", "போயிடலாம்",
             "गाड़ी", "गेट", "बाहर", "तैयार", "भाग",
+            "కారు", "బైక్", "గేటు", "బయట", "సిద్ధం", "పారిపో",
+            "गाडी", "बाइक", "गेट", "बाहेर", "तयार", "पळून",
+            "കാർ", "ബൈക്ക്", "ഗേറ്റ്", "പുറത്ത്", "തയ്യാർ",
         ],
     ),
     (
@@ -165,12 +184,18 @@ CODE_MIX_COOCCURRENCE_RULES: List[tuple[str, float, List[str], List[str]]] = [
             "ಕಾರು", "ಬೈಕ್", "ವಾಹನ",
             "கார்", "பைக்",
             "गाड़ी", "बाइक",
+            "కారు", "బైక్", "వాహనం",
+            "गाडी", "बाइक", "वाहन",
+            "കാർ", "ബൈക്ക്", "വാഹനം",
         ],
         [
-            "gate", "outside", "wait", "ready", "horn", "tools", "shift", "pick up", "escape", "jail",
+            "gate", "outside", "wait", "ready", "horn", "tools", "shift", "pick up", "escape", "escaping", "jail",
             "ಗೇಟ್", "ಹೊರಗೆ", "ಹೊರಗಡೆ", "ಕಾಯ", "ರೆಡಿ", "ಶಿಫ್ಟ್", "ಜೈಲ್", "ಬಂದುಬಿಡು",
             "கேட்", "வெளியே", "ரெடி", "காத்திரு",
             "गेट", "बाहर", "इंतजार", "शिफ्ट", "जेल",
+            "గేటు", "బయట", "సిద్ధం", "ఎదురుచూడు", "జైలు",
+            "गेट", "बाहेर", "तयार", "वाट", "तुरुंग",
+            "ഗേറ്റ്", "പുറത്ത്", "തയ്യാർ", "ജയിൽ",
         ],
     ),
     (
@@ -181,12 +206,18 @@ CODE_MIX_COOCCURRENCE_RULES: List[tuple[str, float, List[str], List[str]]] = [
             "ಫೋನ್", "ಮೊಬೈಲ್", "ಸಿಮ್", "ಪ್ಯಾಕೆಟ್", "ಗಾಂಜಾ", "ಡ್ರಗ್ಸ್", "ಸಾಮಾನು",
             "போன்", "மொபைல்", "சிம்", "கஞ்சா", "டூல்ஸ்",
             "फोन", "मोबाइल", "सिम", "पैकेट", "गांजा", "ड्रग्स",
+            "ఫోన్", "మొబైల్", "సిమ్", "ప్యాకెట్", "గంజాయి", "డ్రగ్స్",
+            "फोन", "मोबाईल", "सिम", "पॅकेट", "गांजा", "ड्रग्ज",
+            "ഫോൺ", "മൊബൈൽ", "സിം", "പാക്കറ്റ്", "കഞ്ചാവ്",
         ],
         [
             "hide", "smuggle", "inside", "sneak", "pass", "throw", "keep hidden", "secretly", "conceal",
             "ಒಳಗೆ", "ಬಚ್ಚಿ", "ಕಳ್ಳಸಾಗಣೆ", "ಹೈಡ್", "ತಗೊಂಡು ಬಂದು",
             "உள்ளே", "ஒளி", "மறைத்து", "கொண்டு வா",
             "अंदर", "छुपा", "तस्करी", "पहुंचा",
+            "లోపల", "దాచు", "అక్రమ రవాణా", "తీసుకురా",
+            "आत", "लपव", "तस्करी", "घेऊन ये",
+            "ഉള്ളിൽ", "ഒളിപ്പിക്ക", "കടത്തുക",
         ],
     ),
     (
@@ -197,12 +228,18 @@ CODE_MIX_COOCCURRENCE_RULES: List[tuple[str, float, List[str], List[str]]] = [
             "ಚಾಕು", "ಕತ್ತಿ", "ಆಯುಧ", "ಬಂದೂಕು", "ಬಾಂಬ್", "ರಾಡ್", "ನೈಫ್", "ವೆಪನ್",
             "கத்தி", "துப்பாக்கி", "ஆயுதம்", "வெடிகுண்டு",
             "चाकू", "हथियार", "बंदूक", "पिस्तौल", "बम",
+            "కత్తి", "తుపాకీ", "ఆయుధం", "బాంబు",
+            "चाकू", "शस्त्र", "बंदूक", "बॉम्ब",
+            "കത്തി", "തോക്ക്", "ആയുധം", "ബോംബ്",
         ],
         [
             "bring", "ready", "hide", "inside", "attack", "stab", "hit", "kill", "shoot", "fight",
             "ತಗೊಂಡು", "ತಾ", "ರೆಡಿ", "ಒಳಗೆ", "ಹೊಡೆ", "ದಾಳಿ", "ಹಲ್ಲೆ", "ಕೊಲ್ಲು",
             "கொண்டு", "ரெடி", "உள்ளே", "அடி", "வெட்டு", "தாக்கு",
             "लाओ", "तैयार", "अंदर", "मार", "हमला",
+            "తీసుకురా", "సిద్ధం", "లోపల", "దాడి", "కొట్టు", "చంపు",
+            "आण", "तयार", "आत", "हल्ला", "मार",
+            "കൊണ്ടുവാ", "തയ്യാർ", "ഉള്ളിൽ", "ആക്രമിക്ക",
         ],
     ),
     (
@@ -213,12 +250,18 @@ CODE_MIX_COOCCURRENCE_RULES: List[tuple[str, float, List[str], List[str]]] = [
             "ಗಾರ್ಡ್", "ಅಧಿಕಾರಿ", "ಕಾವಲುಗಾರ", "ಪೊಲೀಸ್",
             "கார்டு", "ஆபீசர்", "காவலர்", "போலீஸ்",
             "गार्ड", "अधिकारी", "अफसर", "पुलिस",
+            "గార్డు", "అధికారి", "పోలీస్",
+            "गार्ड", "अधिकारी", "पोलीस",
+            "ഗാർഡ്", "ഉദ്യോഗസ്ഥൻ", "പോലീസ്",
         ],
         [
             "bribe", "pay", "cash", "money", "settle", "under table", "manage",
             "ಲಂಚ", "ಹಣ", "ದುಡ್ಡು", "ಸೆಟ್ಟಿಂಗ್", "ಕೊಟ್ಟು",
             "லஞ்சம்", "பணம்", "கொடுத்து",
             "रिश्वत", "घूस", "पैसा", "पैसे", "सेटिंग",
+            "లంచం", "డబ్బు", "ఇచ్చి", "సెట్టింగ్",
+            "लाच", "पैसे", "देऊन", "सेटिंग",
+            "കൈക്കൂലി", "പണം", "കൊടുത്ത്",
         ],
     ),
 ]
@@ -321,6 +364,61 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                         "version": rule.version,
                         "source": "neighbor_db_rule",
                     })
+
+        # Evaluate order-independent multilingual co-occurrence rules (code-mixed & multi-script)
+        for cat_code, weight, group_a, group_b in CODE_MIX_COOCCURRENCE_RULES:
+            if cat_code not in categories:
+                continue
+            hit_a = next((t for t in group_a if _term_matches(text_lower, t)), None)
+            hit_b = next((t for t in group_b if _term_matches(text_lower, t)), None)
+            if not (hit_a and hit_b) and neighbor_context:
+                hit_a = hit_a or next((t for t in group_a if _term_matches(combined_lower, t)), None)
+                hit_b = hit_b or next((t for t in group_b if _term_matches(combined_lower, t)), None)
+            if hit_a and hit_b:
+                pair_label = f"{hit_a} + {hit_b}"
+                already = matched_by_cat.get(cat_code, [])
+                if pair_label not in already:
+                    current_has_signal = True
+                    scores[cat_code] = scores.get(cat_code, 0.0) + float(weight)
+                    matched_by_cat.setdefault(cat_code, []).append(hit_a)
+                    matched_by_cat[cat_code].append(hit_b)
+                    matched_rules_by_cat.setdefault(cat_code, []).append({
+                        "rule_id": f"codemix-{cat_code.lower()}",
+                        "phrase": pair_label,
+                        "category_code": cat_code,
+                        "rule_type": "CODE_MIX_COOCCURRENCE",
+                        "weight": float(weight),
+                        "language_code": language_code,
+                        "version": config_version,
+                        "source": "code_mix_cooccurrence",
+                    })
+
+        # Evaluate configurable YAML custom keywords (validated & versioned)
+        from app.services.custom_keywords import match_custom_keywords
+
+        for hit in match_custom_keywords(text):
+            target_cat = hit["category_code"]
+            if target_cat not in categories:
+                target_cat = next((c for c in ("CODED_COMM", "PROHIBITED_ACTIVITY", "ESCAPE") if c in categories), None)
+            if not target_cat:
+                continue
+            kw_phrase = hit["keyword"]
+            already = matched_by_cat.get(target_cat, [])
+            if kw_phrase not in already:
+                current_has_signal = True
+                w = 0.72 if hit["priority"] in ("CRITICAL", "HIGH") else 0.56
+                scores[target_cat] = scores.get(target_cat, 0.0) + w
+                matched_by_cat.setdefault(target_cat, []).append(kw_phrase)
+                matched_rules_by_cat.setdefault(target_cat, []).append({
+                    "rule_id": hit["id"],
+                    "phrase": kw_phrase,
+                    "category_code": target_cat,
+                    "rule_type": "CUSTOM_YAML",
+                    "weight": w,
+                    "language_code": language_code,
+                    "version": config_version,
+                    "source": hit["source"],
+                })
 
         # Remove routine if no rule signals matched — check unusual/coded talk & ML baseline
         if not scores:
@@ -498,10 +596,16 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             # require 2+ matched signals, or a multi-word high-severity phrase (>=0.78),
             # or a strong signal (>=0.55) paired with an actionability/plan cue.
             is_multiword_severe = len(matched) == 1 and " " in matched[0] and raw_score >= 0.78
+            is_single_high_severity = len(matched) == 1 and raw_score >= 0.68
+            total_rule_hits = sum(len(v) for k, v in matched_by_cat.items() if k != "ROUTINE")
+            unusual_hits = [m for m in UNUSUAL_TALK_MARKERS if m.lower() in combined_lower]
             has_sufficient_evidence = (
                 len(matched) >= 2
+                or total_rule_hits >= 2
                 or is_multiword_severe
+                or is_single_high_severity
                 or (direct_marker is not None and raw_score >= 0.55)
+                or (len(matched) >= 1 and len(unusual_hits) >= 1 and raw_score >= 0.50)
             )
             should_alert = adjusted_score >= 0.54 and best_code != "ROUTINE" and has_sufficient_evidence
             should_incident = (
@@ -529,6 +633,22 @@ class ContextualRulesClassifier(BaseContextualClassifier):
                 )
 
         rule_strength = round(adjusted_score, 2)
+        explanation_details = {
+            "why_summary": explanation,
+            "context_classification": context_cls,
+            "context_reason": context_reason,
+            "context_cue": hypothetical_marker or reported_marker or direct_marker,
+            "rule_match_strength": rule_strength,
+            "model_confidence": None,
+            "suppressed": ev_strength == "SUPPRESSED_BY_CONTEXT" and not should_alert,
+        }
+        if should_alert:
+            from app.services.gemini_analyzer import analyze_context_with_gemini
+
+            gemini_obs = analyze_context_with_gemini(text=text, db=db)
+            if gemini_obs is not None:
+                explanation_details["gemini_observation"] = gemini_obs.model_dump()
+
         return ClassificationOutput(
             category_code=best_code,
             category_name=cat.name,
@@ -539,15 +659,7 @@ class ContextualRulesClassifier(BaseContextualClassifier):
             explanation=explanation,
             matched_signals=matched,
             matched_rules=matched_rules,
-            explanation_details={
-                "why_summary": explanation,
-                "context_classification": context_cls,
-                "context_reason": context_reason,
-                "context_cue": hypothetical_marker or reported_marker or direct_marker,
-                "rule_match_strength": rule_strength,
-                "model_confidence": None,
-                "suppressed": ev_strength == "SUPPRESSED_BY_CONTEXT" and not should_alert,
-            },
+            explanation_details=explanation_details,
             should_alert=should_alert,
             should_create_incident=should_incident,
             model_name=self.MODEL_NAME,

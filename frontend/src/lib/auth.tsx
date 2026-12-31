@@ -8,7 +8,7 @@ interface AuthContextValue {
   user: UserSummary | null;
   token: string | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<UserSummary>;
+  login: (email: string, password: string, otpCode?: string, recoveryCode?: string) => Promise<UserSummary>;
   logout: () => void;
   hasPermission: (perm: string) => boolean;
 }
@@ -21,6 +21,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const logout = useCallback(() => {
+    apiFetch("/auth/logout", { method: "POST" }).catch(() => {});
     setStoredToken(null);
     setToken(null);
     setUser(null);
@@ -43,10 +44,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string, otpCode?: string, recoveryCode?: string) => {
     const data = await apiFetch<{ access_token: string; user: UserSummary }>("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({
+        email,
+        password,
+        otp_code: otpCode || undefined,
+        recovery_code: recoveryCode || undefined,
+      }),
     });
     setStoredToken(data.access_token);
     setToken(data.access_token);

@@ -1,37 +1,35 @@
-self.addEventListener("install", () => {
+// PRISON360 Safe Offline-First Service Worker
+// Caches ONLY static shell routes and /offline fallback.
+// NEVER caches /api/ responses, evidence downloads, audio streams, or transcripts.
+
+const CACHE_NAME = "prison360-shell-v1";
+const SHELL_URLS = ["/offline", "/manifest.json"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS)).catch(() => {})
+  );
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
 });
 
-self.addEventListener("push", (event) => {
-  let data = { title: "PRISON360 Alert", message: "New assignment update." };
-  try {
-    if (event.data) data = event.data.json();
-  } catch {
-    // ignore parse errors
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  // Never intercept or cache API calls, WebSockets, or non-GET requests
+  if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) {
+    return;
   }
-  event.waitUntil(
-    self.registration.showNotification(data.title || "PRISON360", {
-      body: data.message || "",
-      icon: "/images/karnataka-emblem.png",
-      badge: "/images/karnataka-emblem.png",
-      vibrate: [200, 100, 200],
-      data: { url: "/constable" },
-    })
-  );
-});
-
-self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      for (const client of clients) {
-        if ("focus" in client) return client.focus();
-      }
-      if (self.clients.openWindow) return self.clients.openWindow("/constable");
-    })
-  );
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request).catch(() => caches.match("/offline"))
+    );
+  }
 });

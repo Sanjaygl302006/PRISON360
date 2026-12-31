@@ -207,7 +207,7 @@ def test_translation_targets_and_unavailable_503(client, p12_data, monkeypatch):
         def __exit__(self, *args):
             return False
 
-    for lang in ("en", "kn", "hi", "ta", "te"):
+    for lang in ("en", "hi", "ta", "te"):
         monkeypatch.setattr(
             "urllib.request.urlopen",
             lambda req, timeout=8, _l=lang: FakeResp(json.dumps([[ [f"translated_{_l}", "orig"] ]]).encode("utf-8")),
@@ -216,7 +216,13 @@ def test_translation_targets_and_unavailable_503(client, p12_data, monkeypatch):
         assert ok.status_code == 200
         assert ok.json()["translated_text"] == f"translated_{lang}"
         assert ok.json()["source_language"] == "kn"
-        assert ok.json()["text_mode"] == "TRANSLATION"
+        assert ok.json()["text_mode"] == "MACHINE_TRANSLATION"
+
+    # Same-language target ("kn" -> "kn") safely returns original text without external call
+    same = client.post("/api/v1/translate", headers=headers, json={"text": "ನಮಸ್ಕಾರ", "target_lang": "kn"})
+    assert same.status_code == 200
+    assert same.json()["translated_text"] == "ನಮಸ್ಕಾರ"
+    assert same.json()["source_language"] == "kn"
 
     # Service failure returns 503 (never silently returns original text)
     def _fail(*args, **kwargs):

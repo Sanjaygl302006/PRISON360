@@ -18,7 +18,7 @@ class Base(DeclarativeBase):
 
 settings = get_settings()
 
-connect_args = {"check_same_thread": False} if settings.is_sqlite else {}
+connect_args = {"check_same_thread": False, "timeout": 15.0} if settings.is_sqlite else {}
 engine = create_engine(
     settings.database_url,
     connect_args=connect_args,
@@ -32,6 +32,7 @@ if settings.is_sqlite:
         cursor = dbapi_conn.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA busy_timeout=15000")
         cursor.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
@@ -45,6 +46,11 @@ def ensure_additive_columns() -> None:
         "transcript_segments": [
             ("speaker_uncertainty", "BOOLEAN DEFAULT 1"),
             ("source_language_code", "VARCHAR(20)"),
+            ("language_confidence", "FLOAT"),
+            ("language_identification_method", "VARCHAR(60) DEFAULT 'unicode-script+lexical-lid'"),
+            ("is_code_mixed", "BOOLEAN DEFAULT 0"),
+            ("language_transition_metadata", "JSON DEFAULT '{}'"),
+            ("language_model_version", "VARCHAR(40) DEFAULT 'lid-codemix-v2'"),
             ("text_mode", "VARCHAR(30) DEFAULT 'ORIGINAL'"),
             ("translated_text", "TEXT"),
         ],

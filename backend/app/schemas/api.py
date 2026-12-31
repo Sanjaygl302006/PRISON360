@@ -16,6 +16,8 @@ class ORMBase(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=4, max_length=128)
+    otp_code: Optional[str] = Field(default=None, max_length=12)
+    recovery_code: Optional[str] = Field(default=None, max_length=32)
 
 
 class RoleSummary(ORMBase):
@@ -43,7 +45,61 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in_minutes: int
+    refresh_token: Optional[str] = None
+    session_id: Optional[str] = None
+    mfa_enabled: bool = False
     user: UserSummary
+
+
+class MfaEnrollOut(BaseModel):
+    otpauth_uri: str
+    manual_secret: str
+
+
+class MfaVerifyRequest(BaseModel):
+    otp_code: str = Field(min_length=6, max_length=12)
+
+
+class MfaVerifyOut(BaseModel):
+    mfa_enabled: bool
+    recovery_codes: List[str] = Field(default_factory=list)
+
+
+class MfaDisableRequest(BaseModel):
+    password: Optional[str] = None
+    otp_code: Optional[str] = None
+
+
+class ReauthRequest(BaseModel):
+    password: Optional[str] = None
+    otp_code: Optional[str] = None
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: Optional[str] = None
+
+
+class UserSessionOut(ORMBase):
+    id: str
+    user_id: str
+    status: str
+    device_summary: str
+    coarse_network: str
+    last_activity_at: datetime
+    expires_at: datetime
+    revoked_at: Optional[datetime] = None
+    revocation_reason: str = ""
+    created_at: datetime
+
+
+class SecurityEventOut(ORMBase):
+    id: str
+    event_type: str
+    severity: str
+    user_id: Optional[str] = None
+    coarse_network: str
+    details: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
 
 
 class UserCreateRequest(BaseModel):
@@ -106,6 +162,11 @@ class TranscriptSegmentOut(ORMBase):
     language_code: str
     language_label: str
     source_language_code: Optional[str] = None
+    language_confidence: Optional[float] = None
+    language_identification_method: str = "unicode-script+lexical-lid"
+    is_code_mixed: bool = False
+    language_transition_metadata: Dict[str, Any] = Field(default_factory=dict)
+    language_model_version: str = "lid-codemix-v2"
     text_mode: str = "ORIGINAL"
     text: str
     translated_text: Optional[str] = None
@@ -358,6 +419,209 @@ class EmbeddingJobOut(ORMBase):
     error_message: str = ""
     created_at: datetime
     completed_at: Optional[datetime] = None
+
+
+class LanguageIdentifyRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=10000)
+    min_confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+
+class LanguageIdentifyOut(BaseModel):
+    code: str
+    label: str
+    confidence: float
+    is_code_mixed: bool
+    method: str
+    model_version: str
+    script_breakdown: Dict[str, float] = Field(default_factory=dict)
+
+
+class TranslateSegmentsRequest(BaseModel):
+    target_lang: str = Field(default="en", pattern="^(en|kn|hi|ta|te)$")
+    segment_ids: List[str] = Field(default_factory=list)
+
+
+class EvidenceLedgerEventOut(ORMBase):
+    id: str
+    ledger_scope: str
+    sequence_number: int
+    evidence_id: str
+    event_type: str
+    actor_id: Optional[str] = None
+    prison_id: Optional[str] = None
+    event_timestamp: str
+    previous_event_hash: str
+    current_event_hash: str
+    content_hash: Optional[str] = None
+    metadata_hash: str
+    schema_version: str
+    created_at: datetime
+
+
+class EvidenceCheckpointOut(ORMBase):
+    id: str
+    ledger_scope: str
+    highest_sequence: int
+    latest_event_hash: str
+    key_id: str
+    signature_algorithm: str
+    signature: str
+    created_at: datetime
+
+
+class CustodyTransferCreate(BaseModel):
+    to_custodian_id: str
+    reason: str = Field(min_length=2, max_length=1000)
+
+
+class CustodyTransferAction(BaseModel):
+    remarks: str = Field(default="", max_length=1000)
+
+
+class CustodyTransferOut(ORMBase):
+    id: str
+    evidence_id: str
+    prison_id: Optional[str] = None
+    from_custodian_id: Optional[str] = None
+    to_custodian_id: str
+    reason: str
+    status: str
+    remarks: str = ""
+    created_at: datetime
+    responded_at: Optional[datetime] = None
+
+
+class SpeakerSegmentOut(ORMBase):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
+
+    id: str
+    recording_id: str
+    transcript_segment_id: Optional[str] = None
+    speaker_label: str
+    start_time_sec: float
+    end_time_sec: float
+    language_code: str
+    transcription_confidence: Optional[float] = None
+    diarization_confidence: Optional[float] = None
+    is_overlap: bool = False
+    is_uncertain: bool = True
+    processing_status: str = "COMPLETED"
+    model_version: str = "acoustic-agglomerative-v1"
+    created_at: datetime
+
+
+class SpeakerSummaryOut(BaseModel):
+    speaker_label: str
+    segment_count: int
+    total_duration_sec: float
+    uncertain_count: int
+    overlap_count: int
+
+
+class SpeakerCorrectionCreate(BaseModel):
+    speaker_segment_id: Optional[str] = None
+    transcript_segment_id: Optional[str] = None
+    corrected_speaker_label: str = Field(min_length=2, max_length=60)
+    action_type: str = Field(default="REASSIGN", pattern="^(REASSIGN|MARK_UNKNOWN|MERGE|SPLIT)$")
+    reason: str = Field(min_length=2, max_length=1000)
+
+
+class SpeakerCorrectionOut(ORMBase):
+    id: str
+    recording_id: str
+    speaker_segment_id: Optional[str] = None
+    transcript_segment_id: Optional[str] = None
+    original_speaker_label: str
+    corrected_speaker_label: str
+    action_type: str
+    reason: str
+    officer_id: Optional[str] = None
+    officer_name: str
+    created_at: datetime
+
+
+class DiarizationJobOut(ORMBase):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
+
+    id: str
+    recording_id: str
+    model_name: str
+    status: str
+    speaker_count: int
+    segment_count: int
+    error_message: str = ""
+    created_at: datetime
+    completed_at: Optional[datetime] = None
+
+
+class LanguageIdentifyRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=10000)
+    min_confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+
+class LanguageIdentifyOut(BaseModel):
+    code: str
+    label: str
+    confidence: float
+    is_code_mixed: bool
+    method: str
+    model_version: str
+    script_breakdown: Dict[str, float] = Field(default_factory=dict)
+
+
+class TranslateSegmentsRequest(BaseModel):
+    target_lang: str = Field(default="en", pattern="^(en|kn|hi|ta|te)$")
+    segment_ids: List[str] = Field(default_factory=list)
+
+
+class EvidenceLedgerEventOut(ORMBase):
+    id: str
+    ledger_scope: str
+    sequence_number: int
+    evidence_id: str
+    event_type: str
+    actor_id: Optional[str] = None
+    prison_id: Optional[str] = None
+    event_timestamp: str
+    previous_event_hash: str
+    current_event_hash: str
+    content_hash: Optional[str] = None
+    metadata_hash: str
+    schema_version: str
+    created_at: datetime
+
+
+class EvidenceCheckpointOut(ORMBase):
+    id: str
+    ledger_scope: str
+    highest_sequence: int
+    latest_event_hash: str
+    key_id: str
+    signature_algorithm: str
+    signature: str
+    created_at: datetime
+
+
+class CustodyTransferCreate(BaseModel):
+    to_custodian_id: str
+    reason: str = Field(min_length=2, max_length=1000)
+
+
+class CustodyTransferAction(BaseModel):
+    remarks: str = Field(default="", max_length=1000)
+
+
+class CustodyTransferOut(ORMBase):
+    id: str
+    evidence_id: str
+    prison_id: Optional[str] = None
+    from_custodian_id: Optional[str] = None
+    to_custodian_id: str
+    reason: str
+    status: str
+    remarks: str = ""
+    created_at: datetime
+    responded_at: Optional[datetime] = None
 
 
 # --- Alerts ---
@@ -692,4 +956,248 @@ class SystemSettingOut(ORMBase):
 
 class SystemSettingUpdate(BaseModel):
     value: Dict[str, Any]
+
+
+# --- Phase 27: Two-Person Evidence Approval ---
+class EvidenceApprovalPolicyOut(ORMBase):
+    id: str
+    action_type: str
+    display_name: str
+    description: str
+    requires_dual_approval: bool
+    risk_level: str
+    eligible_approver_roles: List[str] = Field(default_factory=list)
+    default_expiry_hours: int
+    require_same_prison_or_superadmin: bool
+    is_active: bool
+    updated_at: datetime
+
+
+class EvidenceApprovalPolicyUpdate(BaseModel):
+    requires_dual_approval: Optional[bool] = None
+    risk_level: Optional[str] = Field(default=None, pattern="^(LOW|MEDIUM|HIGH|CRITICAL)$")
+    eligible_approver_roles: Optional[List[str]] = None
+    default_expiry_hours: Optional[int] = Field(default=None, ge=1, le=168)
+    require_same_prison_or_superadmin: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+class EvidenceApprovalRequestCreate(BaseModel):
+    evidence_id: str
+    action_type: str = Field(pattern="^(RESTRICTED_EXPORT|CUSTODY_TRANSFER|EXCEPTIONAL_ACCESS|RETENTION_EXCEPTION)$")
+    reason: str = Field(min_length=5, max_length=2000)
+    request_payload: Dict[str, Any] = Field(default_factory=dict)
+    assigned_approver_id: Optional[str] = None
+    expiry_hours: Optional[int] = Field(default=None, ge=1, le=168)
+
+
+class EvidenceApprovalDecisionRequest(BaseModel):
+    remarks: str = Field(default="", max_length=2000)
+
+
+class EvidenceApprovalHistoryOut(ORMBase):
+    id: str
+    approval_request_id: str
+    actor_id: Optional[str] = None
+    actor_name: str
+    actor_role: str
+    event_type: str
+    previous_status: str
+    new_status: str
+    remarks: str
+    metadata_json: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class EvidenceExportPackageOut(ORMBase):
+    id: str
+    approval_request_id: str
+    evidence_id: str
+    package_filename: str
+    package_sha256: str
+    package_size_bytes: int
+    download_count: int
+    last_downloaded_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class EvidenceApprovalRequestOut(ORMBase):
+    id: str
+    request_code: str
+    evidence_id: str
+    prison_id: Optional[str] = None
+    action_type: str
+    risk_classification: str
+    status: str
+    requester_id: str
+    requester_name: str
+    requester_role: str
+    assigned_approver_id: Optional[str] = None
+    approver_id: Optional[str] = None
+    approver_name: str
+    approver_role: str
+    reason: str
+    decision_remarks: str
+    request_payload: Dict[str, Any] = Field(default_factory=dict)
+    payload_hash: str
+    evidence_checksum_at_request: str
+    expires_at: datetime
+    decided_at: Optional[datetime] = None
+    executed_at: Optional[datetime] = None
+    execution_result: Dict[str, Any] = Field(default_factory=dict)
+    execution_error: str
+    created_at: datetime
+    updated_at: datetime
+    export_package: Optional[EvidenceExportPackageOut] = None
+    history: List[EvidenceApprovalHistoryOut] = Field(default_factory=list)
+
+
+# --- Phase 28: Backup & Disaster Recovery Centre ---
+class BackupCreateRequest(BaseModel):
+    backup_type: str = Field(default="FULL", pattern="^(FULL|INCREMENTAL|PRE_RESTORE)$")
+    retention_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    verify_after_create: bool = True
+
+
+class BackupScheduleOut(ORMBase):
+    id: str
+    name: str
+    frequency: str
+    backup_type: str
+    categories: List[str] = Field(default_factory=list)
+    retention_days: int
+    storage_destination: str
+    verification_enabled: bool
+    notify_on_failure: bool
+    is_enabled: bool
+    next_run_at: Optional[datetime] = None
+    last_run_at: Optional[datetime] = None
+
+
+class BackupScheduleUpdateRequest(BaseModel):
+    id: str
+    frequency: Optional[str] = Field(default=None, pattern="^(DAILY|WEEKLY|MONTHLY|MANUAL)$")
+    retention_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    storage_destination: Optional[str] = Field(default=None, pattern="^(LOCAL|S3_COMPATIBLE)$")
+    verification_enabled: Optional[bool] = None
+    notify_on_failure: Optional[bool] = None
+    is_enabled: Optional[bool] = None
+
+
+class BackupArtifactOut(ORMBase):
+    id: str
+    backup_job_id: str
+    storage_destination: str
+    storage_reference: str
+    file_size_bytes: int
+    sha256_checksum: str
+    encryption_algorithm: str
+    is_encrypted: bool
+    key_id: str
+    verification_status: str
+    retention_expires_at: datetime
+    created_at: datetime
+
+
+class BackupJobOut(ORMBase):
+    id: str
+    backup_name: str
+    backup_type: str
+    trigger_mode: str
+    status: str
+    created_by_name: str
+    started_at: datetime
+    completed_at: Optional[datetime] = None
+    last_error_summary: str
+    artifact: Optional[BackupArtifactOut] = None
+
+
+class BackupVerificationOut(ORMBase):
+    id: str
+    backup_artifact_id: str
+    verification_result: str
+    verification_details: Dict[str, Any] = Field(default_factory=dict)
+    verified_by_name: str
+    created_at: datetime
+
+
+class RestoreCreateRequest(BaseModel):
+    backup_artifact_id: str
+    restore_target: str = Field(default="ISOLATED_SANDBOX", pattern="^(ISOLATED_SANDBOX|STAGING|PRODUCTION)$")
+    target_path_label: str = Field(default="isolated-recovery-target", max_length=255)
+    recovery_reason: str = Field(min_length=5, max_length=2000)
+    expected_scope: str = Field(default="FULL_SYSTEM", max_length=160)
+
+
+class RestoreApproveRequest(BaseModel):
+    remarks: str = Field(default="", max_length=2000)
+
+
+class RestoreJobOut(ORMBase):
+    id: str
+    restore_code: str
+    backup_artifact_id: str
+    restore_target: str
+    target_path_label: str
+    recovery_reason: str
+    expected_scope: str
+    requested_by_id: str
+    requested_by_name: str
+    approved_by_id: Optional[str] = None
+    approved_by_name: str
+    approval_remarks: str
+    status: str
+    pre_restore_snapshot_id: Optional[str] = None
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    duration_seconds: float
+    recovery_result: Dict[str, Any] = Field(default_factory=dict)
+    error_summary: str
+    created_at: datetime
+
+
+class RecoveryEventOut(ORMBase):
+    id: str
+    event_type: str
+    severity: str
+    description: str
+    related_job_id: Optional[str] = None
+    created_at: datetime
+
+
+# --- Phase 29: Advanced NLP & Sentiment Intelligence ---
+class NlpAnalyzeRequest(BaseModel):
+    text: str = Field(max_length=10000)
+    segment_id: Optional[str] = None
+    recording_id: Optional[str] = None
+    language_hint: Optional[str] = None
+    persist: bool = True
+
+
+class NlpAnalysisOut(BaseModel):
+    id: Optional[str] = None
+    segment_id: Optional[str] = None
+    recording_id: Optional[str] = None
+    original_text: str
+    language: str
+    language_type: str
+    sentiment: str
+    sentiment_confidence: float
+    emotions: List[Dict[str, Any]] = Field(default_factory=list)
+    intent: str
+    negation_detected: bool
+    reported_speech: bool
+    hypothetical_expression: bool
+    normal_language: bool
+    context_category: str
+    explanation: str
+    model_name: str
+    model_version: str
+    analysis_timestamp: str
+    uncertainty_reason: str = ""
+    processing_ms: float = 0.0
+    security_interpretation: str = "NO_AUTOMATIC_ALERT"
+
+
 

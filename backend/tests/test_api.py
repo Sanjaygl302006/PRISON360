@@ -184,7 +184,7 @@ def test_upload_search_reprocess_delete_and_rbac(client: TestClient):
     assert reproc.json()["segment_count"] == 2
     assert "Preserved 2 existing transcript segment" in reproc.json()["processing_note"]
 
-    # Delete recording cleans up cleanly
+    # Deleting a flagged recording with an open incident must be blocked (PS7 legal-hold/incident guard)
     deleted = client.delete(f"/api/v1/recordings/{rec['id']}", headers=headers)
-    assert deleted.status_code == 204
-    assert client.get(f"/api/v1/recordings/{rec['id']}", headers=headers).status_code == 404
+    assert deleted.status_code == 409
+    assert client.get(f"/api/v1/recordings/{rec['id']}", headers=headers).status_code == 200

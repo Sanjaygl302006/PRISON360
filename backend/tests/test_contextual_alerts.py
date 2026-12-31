@@ -135,7 +135,7 @@ def test_asr_uses_transcribe_task_and_native_script_prompts(tmp_path):
     assert captured["language"] == "kn"
     assert "ಕನ್ನಡ" in captured["initial_prompt"]
     assert res.segments[0].text == "ನಮಸ್ಕಾರ, ನಾಳೆ ಬನ್ನಿ"
-    assert res.segments[0].speaker_label == "Speaker 1"
+    assert res.segments[0].speaker_label == "Speaker Unknown"
 
 
 def test_accuracy_eval_does_not_persist_alerts():

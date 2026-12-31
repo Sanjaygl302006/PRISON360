@@ -31,6 +31,8 @@ interface SearchRow {
   speaker_uncertainty?: boolean;
   language_code: string;
   language_label: string;
+  language_confidence?: number | null;
+  is_code_mixed?: boolean;
   text_mode?: string;
   text: string;
   asr_confidence?: number | null;
@@ -60,8 +62,9 @@ function highlightText(text: string, query: string): React.ReactNode {
 }
 
 export default function TranscriptsPage() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const isAuditor = (user?.role?.code || "").toUpperCase() === "AUDITOR";
+  const canCorrect = !isAuditor && hasPermission("transcripts:correct");
 
   const [rows, setRows] = useState<SearchRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -208,6 +211,11 @@ export default function TranscriptsPage() {
           <option value="ta">Tamil</option>
           <option value="te">Telugu</option>
           <option value="ml">Malayalam</option>
+          <option value="kn-en">Mixed KN–EN</option>
+          <option value="hi-en">Mixed HI–EN</option>
+          <option value="ta-en">Mixed TA–EN</option>
+          <option value="te-en">Mixed TE–EN</option>
+          <option value="ml-en">Mixed ML–EN</option>
           <option value="kn-en">Mixed Kannada–English</option>
           <option value="hi-en">Mixed Hindi–English</option>
         </select>
@@ -233,6 +241,23 @@ export default function TranscriptsPage() {
         </div>
       )}
 
+      {rows.length > 0 && (
+        <div className="bg-[#F7F9F7] border border-canvas-border rounded-sm p-3 flex flex-wrap items-center gap-2 text-[11.5px]">
+          <span className="font-semibold text-[#064E32]">Language Distribution:</span>
+          {Object.entries(
+            rows.reduce<Record<string, number>>((acc, r) => {
+              const k = r.language_label || r.language_code || "Undetermined";
+              acc[k] = (acc[k] || 0) + 1;
+              return acc;
+            }, {})
+          ).map(([lbl, cnt]) => (
+            <span key={lbl} className="px-2 py-0.5 bg-white border border-canvas-border rounded-sm text-ink-secondary">
+              {lbl}: <strong className="text-ink">{cnt}</strong>
+            </span>
+          ))}
+        </div>
+      )}
+
       <div className="bg-white border border-canvas-border rounded-sm divide-y divide-canvas-border">
         {loading ? (
           <div className="p-10 text-center text-sm text-ink-tertiary">Loading transcripts…</div>
@@ -252,8 +277,18 @@ export default function TranscriptsPage() {
                     {r.speaker_label}
                   </span>
                   <span className="text-[11.5px] px-1.5 py-0.5 bg-canvas-subtle rounded-sm text-ink-secondary">{r.language_label}</span>
+                  {(r.is_code_mixed || (r.language_code && r.language_code.includes("-"))) && (
+                    <span className="text-[10.5px] px-1.5 py-0.5 bg-[#FAF6E6] border border-[#E2DCC5] text-[#36462E] font-semibold rounded-sm">
+                      Code-Mixed
+                    </span>
+                  )}
+                  {r.language_confidence != null && (
+                    <span className="text-[11px] font-mono text-ink-tertiary">
+                      LID: {Math.round(r.language_confidence * 100)}%
+                    </span>
+                  )}
                   {r.asr_confidence != null && (
-                    <span className="text-[11px] font-mono text-ink-tertiary">Conf: {Math.round(r.asr_confidence * 100)}%</span>
+                    <span className="text-[11px] font-mono text-ink-tertiary">ASR: {Math.round(r.asr_confidence * 100)}%</span>
                   )}
                   {r.recording_ref && <span className="font-mono text-[11px] text-ink-secondary">{r.recording_ref}</span>}
                 </div>
@@ -268,7 +303,7 @@ export default function TranscriptsPage() {
                   >
                     <Languages className="w-3 h-3" /> {translatingId === r.id ? "Translating…" : "Translate"}
                   </button>
-                  {!isAuditor && (
+                  {canCorrect && (
                     <button
                       type="button"
                       onClick={() => {
@@ -320,13 +355,13 @@ export default function TranscriptsPage() {
               {translatedMap[r.id] && (
                 <div className="p-2.5 bg-[#F7F9F7] border border-[#E2E8E3] rounded-sm text-[13px] text-[#064E32]">
                   <span className="text-[10.5px] uppercase font-semibold block text-[#68756D]">
-                    Translation ({translatedMap[r.id].lang})
+                    Machine Translation ({translatedMap[r.id].lang.toUpperCase()} · Source: {r.language_label || r.language_code})
                   </span>
                   {translatedMap[r.id].text}
                 </div>
               )}
 
-              {editingId === r.id && !isAuditor && (
+              {editingId === r.id && canCorrect && (
                 <div className="p-3 bg-canvas border border-canvas-border rounded-sm space-y-2">
                   <textarea
                     id={`corr-text-${r.id}`}
